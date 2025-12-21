@@ -19,6 +19,8 @@ on:
 jobs:
   create-tag:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version_without_prefix.outputs.version }}
 
     steps:
       - name: Checkout repository
@@ -54,6 +56,12 @@ jobs:
           git tag ${{ steps.new_version.outputs.version }}
           git push origin ${{ steps.new_version.outputs.version }}
 
+      - name: Strip v prefix for output
+        id: version_without_prefix
+        run: |
+          VERSION="${{ steps.new_version.outputs.version }}"
+          echo "version=${VERSION#v}" >> $GITHUB_OUTPUT
+
       - name: Summary
         run: |
           echo "## Release Created" >> $GITHUB_STEP_SUMMARY
@@ -67,6 +75,7 @@ jobs:
     uses: ./.github/workflows/retag-images.yml
     with:
       images: ${{ inputs.images }}
+      version: ${{ needs.create-tag.outputs.version }}
     secrets:
       registry_url: ${{ secrets.registry_url }}
       registry_username: ${{ secrets.registry_username }}
