@@ -43,8 +43,7 @@ jobs:
         run: echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
 
       - name: Pull existing image by SHA
-#        run: docker pull ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-${{ steps.sha.outputs.sha }}
-        run: docker pull ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-3428633b9719e4223ea12ba30a1359e8bd4bcba0
+        run: docker pull ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-${{ steps.sha.outputs.sha }}
 
       - name: Parse version components
         id: version
@@ -56,10 +55,10 @@ jobs:
 
       - name: Tag and push image
         run: |
-          docker tag ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-3428633b9719e4223ea12ba30a1359e8bd4bcba0 ${{ secrets.registry_url }}/${{ matrix.image.name }}:${{ steps.version.outputs.version }}
-          docker tag ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-3428633b9719e4223ea12ba30a1359e8bd4bcba0 ${{ secrets.registry_url }}/${{ matrix.image.name }}:${{ steps.version.outputs.major }}
-          docker tag ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-3428633b9719e4223ea12ba30a1359e8bd4bcba0 ${{ secrets.registry_url }}/${{ matrix.image.name }}:${{ steps.version.outputs.minor }}
-          docker tag ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-3428633b9719e4223ea12ba30a1359e8bd4bcba0 ${{ secrets.registry_url }}/${{ matrix.image.name }}:latest-stable
+          docker tag ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-${{ steps.sha.outputs.sha }} ${{ secrets.registry_url }}/${{ matrix.image.name }}:${{ steps.version.outputs.version }}
+          docker tag ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-${{ steps.sha.outputs.sha }} ${{ secrets.registry_url }}/${{ matrix.image.name }}:${{ steps.version.outputs.major }}
+          docker tag ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-${{ steps.sha.outputs.sha }} ${{ secrets.registry_url }}/${{ matrix.image.name }}:${{ steps.version.outputs.minor }}
+          docker tag ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-${{ steps.sha.outputs.sha }} ${{ secrets.registry_url }}/${{ matrix.image.name }}:latest-stable
 
           docker push ${{ secrets.registry_url }}/${{ matrix.image.name }}:${{ steps.version.outputs.version }}
           docker push ${{ secrets.registry_url }}/${{ matrix.image.name }}:${{ steps.version.outputs.major }}
