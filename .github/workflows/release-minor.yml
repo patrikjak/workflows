@@ -1,0 +1,83 @@
+name: Release Minor
+
+on:
+  workflow_call:
+    inputs:
+      images:
+        required: true
+        type: string
+        description: 'JSON array of image configurations'
+        # Format: [{"name":"quiziq/quiz"},{"name":"quiziq/quiz-consumer"}]
+    secrets:
+      registry_url:
+        required: false
+      registry_username:
+        required: true
+      registry_password:
+        required: true
+
+jobs:
+  create-tag:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version_without_prefix.outputs.version }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Get latest tag
+        id: latest_tag
+        run: |
+          LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
+          echo "tag=$LATEST_TAG" >> $GITHUB_OUTPUT
+          echo "Latest tag: $LATEST_TAG"
+
+      - name: Calculate new version
+        id: new_version
+        run: |
+          LATEST_TAG="${{ steps.latest_tag.outputs.tag }}"
+          VERSION=${LATEST_TAG#v}
+          MAJOR=$(echo $VERSION | cut -d. -f1)
+          MINOR=$(echo $VERSION | cut -d. -f2)
+          NEW_MINOR=$((MINOR + 1))
+          NEW_VERSION="v${MAJOR}.${NEW_MINOR}.0"
+          echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
+          echo "New version: $NEW_VERSION"
+
+      - name: Create and push tag
+        run: |
+          git tag ${{ steps.new_version.outputs.version }}
+          git push origin ${{ steps.new_version.outputs.version }}
+
+      - name: Strip v prefix for output
+        id: version_without_prefix
+        run: |
+          VERSION="${{ steps.new_version.outputs.version }}"
+          echo "version=${VERSION#v}" >> $GITHUB_OUTPUT
+
+      - name: Summary
+        run: |
+          echo "## Release Created" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- Previous version: ${{ steps.latest_tag.outputs.tag }}" >> $GITHUB_STEP_SUMMARY
+          echo "- New version: ${{ steps.new_version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+
+  retag-images:
+    needs: create-tag
+    uses: ./.github/workflows/retag-images.yml
+    with:
+      images: ${{ inputs.images }}
+      version: ${{ needs.create-tag.outputs.version }}
+    secrets:
+      registry_url: ${{ secrets.registry_url }}
+      registry_username: ${{ secrets.registry_username }}
+      registry_password: ${{ secrets.registry_password }}

@@ -7,6 +7,8 @@ Reusable GitHub Actions workflows for PHP projects with Docker support.
 - **[Lint](#lint-workflow)** - Code quality checks with PHPCodeSniffer and PHPStan
 - **[Test](#test-workflow)** - Run PHPUnit tests
 - **[Build and Push](#build-and-push-workflow)** - Build and push Docker images to any registry
+- **[Release](#release-workflows)** - Automated versioning and Docker image retagging
+- **[Retag Images](#retag-images-workflow)** - Retag existing Docker images with version numbers
 
 ## Quick Start
 
@@ -167,6 +169,129 @@ Images are built for:
 ### Example
 
 See [examples/build-and-push-example.yml](./examples/build-and-push-example.yml)
+
+---
+
+## Release Workflows
+
+Automated semantic versioning workflows that create git tags and automatically retag Docker images with version numbers.
+
+Available release types:
+- **release-major.yml** - Bump major version (e.g., v1.2.3 → v2.0.0)
+- **release-minor.yml** - Bump minor version (e.g., v1.2.3 → v1.3.0)
+- **release-patch.yml** - Bump patch version (e.g., v1.2.3 → v1.2.4)
+
+### Usage
+
+```yaml
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: 'Release type'
+        required: true
+        type: choice
+        options:
+          - major
+          - minor
+          - patch
+
+jobs:
+  release:
+    uses: patrikjakab/workflows/.github/workflows/release-${{ inputs.release_type }}.yml@main
+    with:
+      images: '[{"name":"myorg/myapp"},{"name":"myorg/myapp-worker"}]'
+    secrets:
+      registry_url: ${{ secrets.DOCKER_REGISTRY_URL }}
+      registry_username: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
+      registry_password: ${{ secrets.DOCKER_REGISTRY_PASSWORD }}
+```
+
+### Inputs
+
+| Input | Required | Description |
+|-------|----------|-------------|
+| `images` | Yes | JSON array of image configurations. Each object must have a `name` field |
+
+### Secrets
+
+| Secret | Required | Description |
+|--------|----------|-------------|
+| `registry_url` | No | Docker registry URL (can be optional if using default) |
+| `registry_username` | Yes | Registry username |
+| `registry_password` | Yes | Registry password or token |
+
+### What It Does
+
+Each release workflow performs two jobs automatically:
+
+1. **Create Tag** - Calculates the next version and creates a git tag
+   - Gets the latest tag (or starts at v0.0.0)
+   - Increments the appropriate version number
+   - Creates and pushes the new tag to the repository
+
+2. **Retag Images** - Pulls existing Docker images by SHA and retags them with version numbers
+   - Pulls images tagged with the commit SHA (e.g., `sha-abc123...`)
+   - Retags with version numbers:
+     - Full version: `1.2.3`
+     - Major version: `1`
+     - Minor version: `1.2`
+     - Latest stable: `latest-stable`
+   - Pushes all version tags to the registry
+
+### Prerequisites
+
+- Docker images must already be built and pushed with SHA tags before running the release workflow
+- Images should be tagged in format: `sha-<full-commit-sha>`
+- The build-and-push workflow automatically creates these SHA tags
+
+### Version Tag Format
+
+All release workflows use semantic versioning with a `v` prefix:
+- Major: `v2.0.0`
+- Minor: `v1.3.0`
+- Patch: `v1.2.4`
+
+---
+
+## Retag Images Workflow
+
+Low-level workflow for retagging existing Docker images with version numbers. This is automatically called by the release workflows, but can also be used independently.
+
+### Usage
+
+```yaml
+jobs:
+  retag:
+    uses: patrikjakab/workflows/.github/workflows/retag-images.yml@main
+    with:
+      images: '[{"name":"myorg/myapp"}]'
+    secrets:
+      registry_url: ${{ secrets.DOCKER_REGISTRY_URL }}
+      registry_username: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
+      registry_password: ${{ secrets.DOCKER_REGISTRY_PASSWORD }}
+```
+
+### Inputs
+
+| Input | Required | Description |
+|-------|----------|-------------|
+| `images` | Yes | JSON array of image configurations. Each object must have a `name` field |
+
+### Secrets
+
+| Secret | Required | Description |
+|--------|----------|-------------|
+| `registry_url` | Yes | Docker registry URL |
+| `registry_username` | Yes | Registry username |
+| `registry_password` | Yes | Registry password or token |
+
+### How It Works
+
+1. Pulls existing images by their SHA tag from the current commit
+2. Extracts version from the git tag (expects workflow to be triggered from a tag event)
+3. Creates multiple version tags and pushes them to the registry
 
 ---
 

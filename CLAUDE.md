@@ -10,11 +10,18 @@ This repository contains reusable GitHub Actions workflows for PHP projects with
 
 ### Workflow Structure
 
-The repository contains three main reusable workflows in `.github/workflows/`:
+The repository contains the following reusable workflows in `.github/workflows/`:
 
+**Core Workflows:**
 1. **lint.yml** - PHP code linting (PHPCodeSniffer + PHPStan)
 2. **test.yml** - PHPUnit testing
 3. **build-and-push.yml** - Multi-architecture Docker image building and registry pushing
+
+**Release Workflows:**
+4. **release-major.yml** - Creates major version tag and retags Docker images
+5. **release-minor.yml** - Creates minor version tag and retags Docker images
+6. **release-patch.yml** - Creates patch version tag and retags Docker images
+7. **retag-images.yml** - Low-level workflow for retagging existing Docker images
 
 All workflows are **reusable workflows** that use `workflow_call` as their trigger, not standalone workflows.
 
@@ -28,6 +35,22 @@ All workflows are **reusable workflows** that use `workflow_call` as their trigg
 - `latest` (only on default branch)
 
 **Multi-Architecture Support**: All Docker images are built for `linux/amd64` and `linux/arm64` platforms using QEMU and Docker Buildx.
+
+**Release Workflow Pattern**: The release workflows follow a two-job pattern:
+1. **create-tag job** - Creates and pushes a semantic version git tag (v1.2.3)
+2. **retag-images job** - Calls retag-images.yml to pull existing Docker images by SHA and retag with version numbers
+
+**Semantic Versioning**: All release workflows use semantic versioning with `v` prefix:
+- Major: Increments first number, resets others (v1.2.3 → v2.0.0)
+- Minor: Increments second number, resets patch (v1.2.3 → v1.3.0)
+- Patch: Increments third number (v1.2.3 → v1.2.4)
+
+**Image Retagging**: The retag-images.yml workflow:
+- Expects images to already exist with SHA tags (sha-abc123...)
+- Pulls images by current commit SHA
+- Extracts version from GITHUB_REF (must be triggered in tag context)
+- Creates four version tags: full version (1.2.3), major (1), minor (1.2), and latest-stable
+- All three release workflows pass the same inputs/secrets to retag-images.yml
 
 ## Common Development Tasks
 
@@ -80,3 +103,26 @@ All PHP workflows default to version `8.4`. This should be updated as new PHP ve
 - The lint workflow installs both PHPCodeSniffer and PHPStan as tools AND via composer
 - Composer install uses flags: `-q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist`
 - Docker builds always use the repository root as context (`.`), only the Dockerfile path varies
+
+## Troubleshooting
+
+### Release Workflow Issues
+
+**"Manifest not found" when retagging images:**
+- The retag-images workflow expects images to exist with SHA tags matching the current commit
+- Verify images were built and pushed with `sha-<commit-sha>` tags using the build-and-push workflow
+- The commit SHA must match exactly between the build job and the release workflow
+- Check the build-and-push workflow logs to confirm successful push to registry
+- Verify you can manually pull the image: `docker pull registry/image:sha-<commit-sha>`
+
+**SHA mismatch between build and retag:**
+- Release workflows should be triggered from the same commit where images were built
+- The retag-images workflow uses `git rev-parse HEAD` to get the current commit SHA
+- If the workflow runs on a different commit than where images were built, retagging will fail
+- Solution: Ensure release workflow runs on the same commit as the build workflow
+
+### Registry URL Configuration
+
+- In retag-images.yml, `registry_url` is a secret (not an input)
+- Access it with `${{ secrets.registry_url }}` not `${{ inputs.registry_url }}`
+- The build-and-push workflow uses metadata-action to prepend registry URL to image names
