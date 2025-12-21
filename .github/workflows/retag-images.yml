@@ -1,0 +1,62 @@
+name: Retag images
+
+on:
+  workflow_call:
+    inputs:
+      images:
+        required: true
+        type: string
+        description: 'JSON array of image configurations'
+        # Format: [{"name":"quiziq/quiz"},{"name":"quiziq/quiz-consumer"}]
+    secrets:
+      registry_url:
+        required: true
+      registry_username:
+        required: true
+      registry_password:
+        required: true
+
+jobs:
+  retag-images:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        image: ${{ fromJSON(inputs.images) }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Login to Docker Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ secrets.registry_url }}
+          username: ${{ secrets.registry_username }}
+          password: ${{ secrets.registry_password }}
+
+      - name: Get commit SHA
+        id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+
+      - name: Pull existing image by SHA
+        run: docker pull ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-${{ steps.sha.outputs.sha }}
+
+      - name: Extract version from tag
+        id: version
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/v}
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "major=$(echo $VERSION | cut -d. -f1)" >> $GITHUB_OUTPUT
+          echo "minor=$(echo $VERSION | cut -d. -f1,2)" >> $GITHUB_OUTPUT
+
+      - name: Tag and push image
+        run: |
+          docker tag ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-${{ steps.sha.outputs.sha }} ${{ secrets.registry_url }}/${{ matrix.image.name }}:${{ steps.version.outputs.version }}
+          docker tag ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-${{ steps.sha.outputs.sha }} ${{ secrets.registry_url }}/${{ matrix.image.name }}:${{ steps.version.outputs.major }}
+          docker tag ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-${{ steps.sha.outputs.sha }} ${{ secrets.registry_url }}/${{ matrix.image.name }}:${{ steps.version.outputs.minor }}
+          docker tag ${{ secrets.registry_url }}/${{ matrix.image.name }}:sha-${{ steps.sha.outputs.sha }} ${{ secrets.registry_url }}/${{ matrix.image.name }}:latest-stable
+
+          docker push ${{ secrets.registry_url }}/${{ matrix.image.name }}:${{ steps.version.outputs.version }}
+          docker push ${{ secrets.registry_url }}/${{ matrix.image.name }}:${{ steps.version.outputs.major }}
+          docker push ${{ secrets.registry_url }}/${{ matrix.image.name }}:${{ steps.version.outputs.minor }}
+          docker push ${{ secrets.registry_url }}/${{ matrix.image.name }}:latest-stable

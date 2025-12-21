@@ -2,6 +2,19 @@ name: Release Patch
 
 on:
   workflow_call:
+    inputs:
+      images:
+        required: true
+        type: string
+        description: 'JSON array of image configurations'
+        # Format: [{"name":"quiziq/quiz"},{"name":"quiziq/quiz-consumer"}]
+    secrets:
+      registry_url:
+        required: false
+      registry_username:
+        required: true
+      registry_password:
+        required: true
 
 jobs:
   create-tag:
@@ -50,3 +63,13 @@ jobs:
           echo "- Previous version: ${{ steps.latest_tag.outputs.tag }}" >> $GITHUB_STEP_SUMMARY
           echo "- New version: ${{ steps.new_version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+
+  retag-images:
+    needs: create-tag
+    uses: ./.github/workflows/retag-images.yml
+    with:
+      images: ${{ inputs.images }}
+    secrets:
+      registry_url: ${{ secrets.registry_url }}
+      registry_username: ${{ secrets.registry_username }}
+      registry_password: ${{ secrets.registry_password }}
