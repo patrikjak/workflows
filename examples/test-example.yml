@@ -1,0 +1,22 @@
+# Example: Using the Test workflow
+# Place this file in your repository at: .github/workflows/test.yml
+
+name: Run Tests
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  test:
+    uses: patrikjakab/workflows/.github/workflows/test.yml@main
+    with:
+      # Optional: Specify PHP version (defaults to 8.4)
+      php-version: '8.4'
+
+# Prerequisites:
+# - Your repository must have a composer.json with PHPUnit dependency
+# - Create a phpunit.xml configuration file in the root of your repository
+# - Ensure tests are located in directories configured in phpunit.xml

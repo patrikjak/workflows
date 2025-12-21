@@ -1,0 +1,31 @@
+name: Lint
+
+on:
+  workflow_call:
+    inputs:
+      php-version:
+        required: false
+        default: '8.4'
+        type: string
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    name: Code Linting
+
+    steps:
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ inputs.php-version }}
+          tools: phpcs, phpstan
+          coverage: xdebug
+
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: composer install -q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist
+
+      - name: phpcs
+        run: vendor/bin/phpcs --standard=ruleset.xml
+
+      - name: phpstan
+        run: vendor/bin/phpstan analyse
