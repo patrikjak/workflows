@@ -1,25 +1,19 @@
-name: Build and Push Docker Images
+name: Build and push docker images
 on:
   workflow_call:
     inputs:
-      service_name:
-        required: true
-        type: string
-        description: 'Service name (e.g., quiz, session, api-gateway)'
       images:
         required: true
         type: string
         description: 'JSON array of image configurations'
-        # Format: [{"name":"quiz","dockerfile":"./.docker/Dockerfile.api"},{"name":"quiz-consumer","dockerfile":"./.docker/Dockerfile.consumer"}]
+        # Format: [{"name":"quiziq/quiz","dockerfile":"./.docker/Dockerfile.api"},{"name":"quiziq/quiz-consumer","dockerfile":"./.docker/Dockerfile.consumer"}]
     secrets:
+      registry_url:
+        required: true
       registry_username:
         required: true
       registry_password:
         required: true
-
-env:
-  REGISTRY: registry.patrikjakab.sk
-  BASE_IMAGE_NAME: quiziq
 
 jobs:
   build-and-push:
@@ -42,7 +36,7 @@ jobs:
       - name: Login to Docker Registry
         uses: docker/login-action@v3
         with:
-          registry: ${{ env.REGISTRY }}
+          registry: ${{ secrets.registry_url }}
           username: ${{ secrets.registry_username }}
           password: ${{ secrets.registry_password }}
 
@@ -50,13 +44,13 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.BASE_IMAGE_NAME }}/${{ matrix.image.name }}
+          images: ${{ secrets.registry_url }}/${{ matrix.image.name }}
           tags: |
             type=ref,event=branch
             type=sha,format=long
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - name: Build and Push Docker Image
+      - name: Build and push image
         uses: docker/build-push-action@v5
         with:
           context: .
