@@ -3,9 +3,6 @@ name: Release Minor
 on:
   workflow_call:
 
-permissions:
-  contents: write
-
 jobs:
   create-tag:
     runs-on: ubuntu-latest
