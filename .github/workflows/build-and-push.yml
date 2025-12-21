@@ -10,14 +10,16 @@ on:
         required: true
         type: string
         description: 'JSON array of image configurations'
-        # Format: [{"name":"quiziq/quiz","dockerfile":"./.docker/Dockerfile.api","suffix":""},{"name":"quiziq/quiz-consumer","dockerfile":"./.docker/Dockerfile.consumer","suffix":"-consumer"}]
+        # Format: [{"name":"quiz","dockerfile":"./.docker/Dockerfile.api"},{"name":"quiz-consumer","dockerfile":"./.docker/Dockerfile.consumer"}]
     secrets:
-      registry_url:
-        required: true
       registry_username:
         required: true
       registry_password:
         required: true
+
+env:
+  REGISTRY: registry.patrikjakab.sk
+  BASE_IMAGE_NAME: quiziq
 
 jobs:
   build-and-push:
@@ -40,7 +42,7 @@ jobs:
       - name: Login to Docker Registry
         uses: docker/login-action@v3
         with:
-          registry: ${{ secrets.registry_url }}
+          registry: ${{ env.REGISTRY }}
           username: ${{ secrets.registry_username }}
           password: ${{ secrets.registry_password }}
 
@@ -48,7 +50,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ secrets.registry_url }}/${{ matrix.image.name }}
+          images: ${{ env.REGISTRY }}/${{ env.BASE_IMAGE_NAME }}/${{ matrix.image.name }}
           tags: |
             type=ref,event=branch
             type=sha,format=long
