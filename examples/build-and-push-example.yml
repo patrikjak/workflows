@@ -1,0 +1,51 @@
+# Example: Using the Build and Push Docker Images workflow
+# Place this file in your repository at: .github/workflows/docker-build.yml
+
+name: Build and Push Docker Images
+
+on:
+  push:
+    branches: [ main ]
+  release:
+    types: [ published ]
+
+jobs:
+  docker:
+    uses: patrikjakab/workflows/.github/workflows/build-and-push.yml@main
+    with:
+      # Required: JSON array of image configurations
+      # Each image must have:
+      # - name: The image name (without registry URL)
+      # - dockerfile: Path to the Dockerfile
+      images: |
+        [
+          {
+            "name": "myorg/myapp",
+            "dockerfile": "./Dockerfile"
+          },
+          {
+            "name": "myorg/myapp-worker",
+            "dockerfile": "./docker/Dockerfile.worker"
+          }
+        ]
+    secrets:
+      # Required: Docker registry credentials
+      registry_url: ${{ secrets.DOCKER_REGISTRY_URL }}
+      registry_username: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
+      registry_password: ${{ secrets.DOCKER_REGISTRY_PASSWORD }}
+
+# Prerequisites:
+# - Dockerfiles must exist at the specified paths
+# - Set up the following repository secrets:
+#   - DOCKER_REGISTRY_URL (e.g., docker.io, ghcr.io)
+#   - DOCKER_REGISTRY_USERNAME
+#   - DOCKER_REGISTRY_PASSWORD
+
+# Image Tagging:
+# The workflow automatically creates the following tags:
+# - Branch name (e.g., main, develop)
+# - Git commit SHA (long format)
+# - "latest" (only for default branch)
+
+# Platforms:
+# Images are built for both linux/amd64 and linux/arm64
