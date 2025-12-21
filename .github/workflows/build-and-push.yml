@@ -1,16 +1,12 @@
-name: Build and Push Docker Images
+name: Build and push docker images
 on:
   workflow_call:
     inputs:
-      service_name:
-        required: true
-        type: string
-        description: 'Service name (e.g., quiz, session, api-gateway)'
       images:
         required: true
         type: string
         description: 'JSON array of image configurations'
-        # Format: [{"name":"quiziq/quiz","dockerfile":"./.docker/Dockerfile.api","suffix":""},{"name":"quiziq/quiz-consumer","dockerfile":"./.docker/Dockerfile.consumer","suffix":"-consumer"}]
+        # Format: [{"name":"quiziq/quiz","dockerfile":"./.docker/Dockerfile.api"},{"name":"quiziq/quiz-consumer","dockerfile":"./.docker/Dockerfile.consumer"}]
     secrets:
       registry_url:
         required: true
@@ -54,7 +50,7 @@ jobs:
             type=sha,format=long
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - name: Build and Push Docker Image
+      - name: Build and push image
         uses: docker/build-push-action@v5
         with:
           context: .
