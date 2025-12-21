@@ -3,16 +3,14 @@ name: Retag images
 on:
   workflow_call:
     inputs:
-      registry_url:
-        required: false
-        type: string
-        default: registry.patrikjakab.sk
       images:
         required: true
         type: string
         description: 'JSON array of image configurations'
         # Format: [{"name":"quiziq/quiz"},{"name":"quiziq/quiz-consumer"}]
     secrets:
+      registry_url:
+        required: true
       registry_username:
         required: true
       registry_password:
