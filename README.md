@@ -157,6 +157,7 @@ jobs:
 | `registry_url` | Yes | Docker registry URL | `docker.io`, `ghcr.io` |
 | `registry_username` | Yes | Registry username | `myusername` |
 | `registry_password` | Yes | Registry password or token | `***` |
+| `composer_auth_token` | No | GitHub personal access token for private Composer packages during build | `***` |
 
 ### Image Configuration
 
@@ -181,6 +182,30 @@ Images are built for:
 
 - Dockerfiles must exist at the specified paths
 - Configure repository secrets for registry authentication
+
+### Using Composer Authentication in Dockerfiles
+
+If your application requires private Composer packages, you need to:
+
+1. **Pass the secret when calling the workflow:**
+```yaml
+secrets:
+  composer_auth_token: ${{ secrets.COMPOSER_AUTH_TOKEN }}
+```
+
+2. **Add to your Dockerfile:**
+```dockerfile
+# Accept the build argument
+ARG COMPOSER_AUTH_TOKEN
+
+# Use it during composer install
+RUN if [ -n "$COMPOSER_AUTH_TOKEN" ]; then \
+      composer config --auth github-oauth.github.com "$COMPOSER_AUTH_TOKEN"; \
+    fi && \
+    composer install --no-dev --optimize-autoloader
+```
+
+The build argument `COMPOSER_AUTH_TOKEN` is automatically passed to all Docker builds when you provide the secret.
 
 ### Example
 
@@ -340,6 +365,7 @@ jobs:
       registry_url: ${{ secrets.DOCKER_REGISTRY_URL }}
       registry_username: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
       registry_password: ${{ secrets.DOCKER_REGISTRY_PASSWORD }}
+      composer_auth_token: ${{ secrets.COMPOSER_AUTH_TOKEN }}
     needs: test
 ```
 

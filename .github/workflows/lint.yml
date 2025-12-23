@@ -28,7 +28,7 @@ jobs:
       - name: Set up Composer auth
         run: |
           if [ -n "${{ secrets.composer_auth_token }}" ]; then
-            composer config --auth github-oauth.github.com ${{ secrets.composer_auth_token }}
+            composer config --global --auth github-oauth.github.com ${{ secrets.composer_auth_token }}
           fi
 
       - name: Install dependencies
