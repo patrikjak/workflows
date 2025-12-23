@@ -26,7 +26,7 @@ jobs:
       - name: Set up Composer auth
         if: ${{ secrets.composer_auth_token }}
         run: |
-          composer config --auth github-oauth.github.com ${{ secrets.COMPOSER_AUTH_TOKEN }}
+          composer config --auth github-oauth.github.com ${{ secrets.composer_auth_token }}
 
       - uses: actions/checkout@v4
       - name: Install dependencies
