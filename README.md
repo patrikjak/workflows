@@ -39,6 +39,8 @@ jobs:
     uses: patrikjak/workflows/.github/workflows/lint.yml@main
     with:
       php-version: '8.4'  # Optional, defaults to 8.4
+    secrets:
+      composer_auth_token: ${{ secrets.COMPOSER_AUTH_TOKEN }}  # Optional
 ```
 
 ### Inputs
@@ -46,6 +48,12 @@ jobs:
 | Input | Required | Default | Description |
 |-------|----------|---------|-------------|
 | `php-version` | No | `8.4` | PHP version to use for linting |
+
+### Secrets
+
+| Secret | Required | Description |
+|--------|----------|-------------|
+| `composer_auth_token` | No | GitHub personal access token for private Composer packages. Configures `github-oauth.github.com` authentication |
 
 ### Prerequisites
 
@@ -75,6 +83,8 @@ jobs:
     uses: patrikjak/workflows/.github/workflows/test.yml@main
     with:
       php-version: '8.4'  # Optional, defaults to 8.4
+    secrets:
+      composer_auth_token: ${{ secrets.COMPOSER_AUTH_TOKEN }}  # Optional
 ```
 
 ### Inputs
@@ -82,6 +92,12 @@ jobs:
 | Input | Required | Default | Description |
 |-------|----------|---------|-------------|
 | `php-version` | No | `8.4` | PHP version to use for testing |
+
+### Secrets
+
+| Secret | Required | Description |
+|--------|----------|-------------|
+| `composer_auth_token` | No | GitHub personal access token for private Composer packages. Configures `github-oauth.github.com` authentication |
 
 ### Prerequisites
 
@@ -306,9 +322,13 @@ on: [push, pull_request]
 jobs:
   lint:
     uses: patrikjak/workflows/.github/workflows/lint.yml@main
+    secrets:
+      composer_auth_token: ${{ secrets.COMPOSER_AUTH_TOKEN }}
 
   test:
     uses: patrikjak/workflows/.github/workflows/test.yml@main
+    secrets:
+      composer_auth_token: ${{ secrets.COMPOSER_AUTH_TOKEN }}
     needs: lint
 
   docker:
