@@ -17,7 +17,7 @@ To use these workflows in your repository, reference them in your `.github/workf
 ```yaml
 jobs:
   lint:
-    uses: patrikjakab/workflows/.github/workflows/lint.yml@main
+    uses: patrikjak/workflows/.github/workflows/lint.yml@main
 ```
 
 See the [examples/](./examples/) directory for complete usage examples.
@@ -36,7 +36,7 @@ on: [push, pull_request]
 
 jobs:
   lint:
-    uses: patrikjakab/workflows/.github/workflows/lint.yml@main
+    uses: patrikjak/workflows/.github/workflows/lint.yml@main
     with:
       php-version: '8.4'  # Optional, defaults to 8.4
 ```
@@ -72,7 +72,7 @@ on: [push, pull_request]
 
 jobs:
   test:
-    uses: patrikjakab/workflows/.github/workflows/test.yml@main
+    uses: patrikjak/workflows/.github/workflows/test.yml@main
     with:
       php-version: '8.4'  # Optional, defaults to 8.4
 ```
@@ -109,7 +109,7 @@ on:
 
 jobs:
   docker:
-    uses: patrikjakab/workflows/.github/workflows/build-and-push.yml@main
+    uses: patrikjak/workflows/.github/workflows/build-and-push.yml@main
     with:
       images: |
         [
@@ -199,7 +199,7 @@ on:
 
 jobs:
   release:
-    uses: patrikjakab/workflows/.github/workflows/release-${{ inputs.release_type }}.yml@main
+    uses: patrikjak/workflows/.github/workflows/release-${{ inputs.release_type }}.yml@main
     with:
       images: '[{"name":"myorg/myapp"},{"name":"myorg/myapp-worker"}]'
     secrets:
@@ -264,7 +264,7 @@ Low-level workflow for retagging existing Docker images with version numbers. Th
 ```yaml
 jobs:
   retag:
-    uses: patrikjakab/workflows/.github/workflows/retag-images.yml@main
+    uses: patrikjak/workflows/.github/workflows/retag-images.yml@main
     with:
       images: '[{"name":"myorg/myapp"}]'
     secrets:
@@ -305,15 +305,15 @@ on: [push, pull_request]
 
 jobs:
   lint:
-    uses: patrikjakab/workflows/.github/workflows/lint.yml@main
+    uses: patrikjak/workflows/.github/workflows/lint.yml@main
 
   test:
-    uses: patrikjakab/workflows/.github/workflows/test.yml@main
+    uses: patrikjak/workflows/.github/workflows/test.yml@main
     needs: lint
 
   docker:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    uses: patrikjakab/workflows/.github/workflows/build-and-push.yml@main
+    uses: patrikjak/workflows/.github/workflows/build-and-push.yml@main
     with:
       images: '[{"name":"myorg/myapp","dockerfile":"./Dockerfile"}]'
     secrets:
@@ -332,17 +332,17 @@ See [examples/complete-ci-pipeline-example.yml](./examples/complete-ci-pipeline-
 ### Using a specific version
 
 ```yaml
-uses: patrikjakab/workflows/.github/workflows/lint.yml@v1.0.0
+uses: patrikjak/workflows/.github/workflows/lint.yml@v1.0.0
 ```
 
 ### Using a branch
 
 ```yaml
-uses: patrikjakab/workflows/.github/workflows/lint.yml@main
+uses: patrikjak/workflows/.github/workflows/lint.yml@main
 ```
 
 ### Using a commit SHA (most secure)
 
 ```yaml
-uses: patrikjakab/workflows/.github/workflows/lint.yml@abc123...
+uses: patrikjak/workflows/.github/workflows/lint.yml@abc123...
 ```
