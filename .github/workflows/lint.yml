@@ -24,7 +24,7 @@ jobs:
           coverage: xdebug
 
       - name: Set up Composer auth
-        if: ${{ secrets.composer_auth_token != '' }}
+        if: ${{ secrets.composer_auth_token }}
         run: |
           composer config --auth github-oauth.github.com ${{ secrets.composer_auth_token }}
 
