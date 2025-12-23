@@ -17,6 +17,8 @@ jobs:
     name: Code Linting
 
     steps:
+      - uses: actions/checkout@v4
+
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ inputs.php-version }}
@@ -29,7 +31,6 @@ jobs:
             composer config --auth github-oauth.github.com ${{ secrets.composer_auth_token }}
           fi
 
-      - uses: actions/checkout@v4
       - name: Install dependencies
         run: composer install -q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist
 
