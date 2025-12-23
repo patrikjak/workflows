@@ -7,6 +7,9 @@ on:
         required: false
         default: '8.4'
         type: string
+    secrets:
+      composer_auth_token:
+        required: false
 
 jobs:
   lint:
@@ -19,6 +22,11 @@ jobs:
           php-version: ${{ inputs.php-version }}
           tools: phpcs, phpstan
           coverage: xdebug
+
+      - name: Set up Composer auth
+        if: ${{ secrets.composer_auth_token }}
+        run: |
+          composer config --auth github-oauth.github.com ${{ secrets.COMPOSER_AUTH_TOKEN }}
 
       - uses: actions/checkout@v4
       - name: Install dependencies
