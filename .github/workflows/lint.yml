@@ -7,6 +7,9 @@ on:
         required: false
         default: '8.4'
         type: string
+    secrets:
+      composer_auth_token:
+        required: false
 
 jobs:
   lint:
@@ -14,13 +17,20 @@ jobs:
     name: Code Linting
 
     steps:
+      - uses: actions/checkout@v4
+
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ inputs.php-version }}
           tools: phpcs, phpstan
           coverage: xdebug
 
-      - uses: actions/checkout@v4
+      - name: Set up Composer auth
+        run: |
+          if [ -n "${{ secrets.composer_auth_token }}" ]; then
+            composer config --global --auth github-oauth.github.com ${{ secrets.composer_auth_token }}
+          fi
+
       - name: Install dependencies
         run: composer install -q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist
 
