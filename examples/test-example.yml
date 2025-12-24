@@ -15,6 +15,9 @@ jobs:
     with:
       # Optional: Specify PHP version (defaults to 8.4)
       php-version: '8.4'
+    secrets:
+      # Optional: GitHub token for private Composer packages
+      composer_auth_token: ${{ secrets.COMPOSER_AUTH_TOKEN }}
 
 # Prerequisites:
 # - Your repository must have a composer.json with PHPUnit dependency
