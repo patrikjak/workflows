@@ -33,6 +33,8 @@ jobs:
       registry_url: ${{ secrets.DOCKER_REGISTRY_URL }}
       registry_username: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
       registry_password: ${{ secrets.DOCKER_REGISTRY_PASSWORD }}
+      # Optional: GitHub token for private Composer packages
+      composer_auth_token: ${{ secrets.COMPOSER_AUTH_TOKEN }}
 
 # Prerequisites:
 # - Dockerfiles must exist at the specified paths

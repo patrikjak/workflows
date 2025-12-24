@@ -16,12 +16,16 @@ jobs:
     uses: patrikjakab/workflows/.github/workflows/lint.yml@main
     with:
       php-version: '8.4'
+    secrets:
+      composer_auth_token: ${{ secrets.COMPOSER_AUTH_TOKEN }}
 
   # Run tests
   test:
     uses: patrikjakab/workflows/.github/workflows/test.yml@main
     with:
       php-version: '8.4'
+    secrets:
+      composer_auth_token: ${{ secrets.COMPOSER_AUTH_TOKEN }}
     # Only run tests after linting passes
     needs: lint
 
@@ -41,5 +45,6 @@ jobs:
       registry_url: ${{ secrets.DOCKER_REGISTRY_URL }}
       registry_username: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
       registry_password: ${{ secrets.DOCKER_REGISTRY_PASSWORD }}
+      composer_auth_token: ${{ secrets.COMPOSER_AUTH_TOKEN }}
     # Only build after tests pass
     needs: test

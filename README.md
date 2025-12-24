@@ -195,17 +195,13 @@ secrets:
 
 2. **Add to your Dockerfile:**
 ```dockerfile
-# Accept the build argument
-ARG COMPOSER_AUTH_TOKEN
-
-# Use it during composer install
-RUN if [ -n "$COMPOSER_AUTH_TOKEN" ]; then \
-      composer config --auth github-oauth.github.com "$COMPOSER_AUTH_TOKEN"; \
-    fi && \
+# Use Docker secrets to securely access the token during composer install
+RUN --mount=type=secret,id=COMPOSER_AUTH_TOKEN \
+    composer config --auth github-oauth.github.com "$(cat /run/secrets/COMPOSER_AUTH_TOKEN)"; \
     composer install --no-dev --optimize-autoloader
 ```
 
-The build argument `COMPOSER_AUTH_TOKEN` is automatically passed to all Docker builds when you provide the secret.
+The secret `COMPOSER_AUTH_TOKEN` is automatically mounted to all Docker builds when you provide the secret. This approach is more secure than build args as the token is not exposed in build logs or image history.
 
 ### Example
 
