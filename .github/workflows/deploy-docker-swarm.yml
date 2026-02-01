@@ -1,0 +1,95 @@
+name: Deploy to Docker Swarm
+
+on:
+  workflow_call:
+    inputs:
+      service_directory:
+        required: true
+        type: string
+        description: 'Directory name of the service to deploy (e.g., caddy, registry)'
+      stack_name:
+        required: true
+        type: string
+        description: 'Docker stack name (e.g., caddy, registry)'
+      deployment_path:
+        required: false
+        type: string
+        default: '/opt/infrastructure'
+        description: 'Path on VPS where the project is located'
+      docker_compose_file:
+        required: false
+        type: string
+        default: 'docker-compose.yml'
+        description: 'Docker compose file name'
+      pre_deployment_script:
+        required: false
+        type: string
+        description: 'Optional bash script to run before deployment'
+      verify_service_filter:
+        required: false
+        type: string
+        description: 'Service filter for deployment verification (defaults to stack_name)'
+    secrets:
+      vps_ssh_key:
+        required: true
+      vps_host:
+        required: true
+      vps_user:
+        required: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.vps_ssh_key }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H ${{ secrets.vps_host }} >> ~/.ssh/known_hosts
+
+      - name: Run pre-deployment script
+        if: inputs.pre_deployment_script != ''
+        run: |
+          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+          ${{ inputs.pre_deployment_script }}
+          EOF
+
+      - name: Deploy to Docker Swarm
+        run: |
+          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+            set -e
+
+            # Navigate to deployment path and pull latest changes
+            cd ${{ inputs.deployment_path }}
+            git pull origin main
+
+            # Navigate to service directory
+            cd ${{ inputs.service_directory }}
+
+            # Check if .env file exists (for services that need it)
+            if [ -f .env ]; then
+              export $(cat .env | grep -v '^#' | xargs)
+            fi
+
+            # Deploy to Docker Swarm
+            docker stack deploy -c ${{ inputs.docker_compose_file }} ${{ inputs.stack_name }}
+
+            echo "Stack deployed successfully"
+          EOF
+
+      - name: Verify deployment
+        run: |
+          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+            FILTER="${{ inputs.verify_service_filter }}"
+            if [ -z "$FILTER" ]; then
+              FILTER="${{ inputs.stack_name }}"
+            fi
+
+            echo "Verifying deployment..."
+            docker service ls | grep "$FILTER"
+          EOF

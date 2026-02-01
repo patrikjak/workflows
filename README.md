@@ -7,6 +7,8 @@ Reusable GitHub Actions workflows for PHP projects with Docker support.
 - **[Lint](#lint-workflow)** - Code quality checks with PHPCodeSniffer and PHPStan
 - **[Test](#test-workflow)** - Run PHPUnit tests
 - **[Build and Push](#build-and-push-workflow)** - Build and push Docker images to any registry
+- **[Deploy to Docker Swarm](#deploy-to-docker-swarm-workflow)** - Deploy applications to Docker Swarm via SSH
+- **[Deploy Laravel to Docker Swarm](#deploy-laravel-to-docker-swarm-workflow)** - Deploy Laravel applications with migrations to Docker Swarm
 - **[Release](#release-workflows)** - Automated versioning and Docker image retagging
 - **[Retag Images](#retag-images-workflow)** - Retag existing Docker images with version numbers
 
@@ -20,7 +22,7 @@ jobs:
     uses: patrikjak/workflows/.github/workflows/lint.yml@main
 ```
 
-See the [examples/](./examples/) directory for complete usage examples.
+See the [examples/](./examples) directory for complete usage examples.
 
 ---
 
@@ -206,6 +208,150 @@ The secret `COMPOSER_AUTH_TOKEN` is automatically mounted to all Docker builds w
 ### Example
 
 See [examples/build-and-push-example.yml](./examples/build-and-push-example.yml)
+
+---
+
+## Deploy to Docker Swarm Workflow
+
+Deploys applications to a remote VPS running Docker Swarm via SSH. Use this for non-Laravel applications like Caddy, Registry, or other Docker services.
+
+### Usage
+
+```yaml
+name: Deploy to Production
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    uses: patrikjak/workflows/.github/workflows/deploy-docker-swarm.yml@main
+    with:
+      service_directory: 'caddy'
+      stack_name: 'caddy'
+    secrets:
+      vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
+      vps_host: ${{ secrets.VPS_HOST }}
+      vps_user: ${{ secrets.VPS_USER }}
+```
+
+### With Pre-Deployment Script
+
+```yaml
+jobs:
+  deploy:
+    uses: patrikjak/workflows/.github/workflows/deploy-docker-swarm.yml@main
+    with:
+      service_directory: 'registry'
+      stack_name: 'registry'
+      pre_deployment_script: |
+        mkdir -p /opt/infrastructure/registry/auth
+        echo '${{ secrets.REGISTRY_HTPASSWD }}' | base64 -d > /opt/infrastructure/registry/auth/htpasswd
+    secrets:
+      vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
+      vps_host: ${{ secrets.VPS_HOST }}
+      vps_user: ${{ secrets.VPS_USER }}
+```
+
+### Inputs
+
+| Input | Required | Default | Description |
+|-------|----------|---------|-------------|
+| `service_directory` | Yes | - | Directory name of the service to deploy |
+| `stack_name` | Yes | - | Docker stack name used in `docker stack deploy` |
+| `deployment_path` | No | `/opt/infrastructure` | Path on VPS where the project is located |
+| `docker_compose_file` | No | `docker-compose.yml` | Docker compose file name |
+| `pre_deployment_script` | No | - | Optional bash script to run before deployment |
+| `verify_service_filter` | No | `stack_name` value | Service filter for deployment verification |
+
+### Secrets
+
+| Secret | Required | Description |
+|--------|----------|-------------|
+| `vps_ssh_key` | Yes | SSH private key for VPS authentication (ED25519 format recommended) |
+| `vps_host` | Yes | VPS hostname or IP address |
+| `vps_user` | Yes | SSH username for VPS connection |
+
+### Example
+
+See [examples/deploy-docker-swarm-example.yml](./examples/deploy-docker-swarm-example.yml)
+
+---
+
+## Deploy Laravel to Docker Swarm Workflow
+
+Deploys Laravel applications to a remote VPS running Docker Swarm via SSH with automatic database migrations and health checks.
+
+### Usage
+
+```yaml
+name: Deploy Laravel App
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    uses: patrikjak/workflows/.github/workflows/deploy-laravel-docker-swarm.yml@main
+    with:
+      service_directory: 'my-laravel-app'
+      stack_name: 'my-app'
+      migration_container_filter: 'my-app_web'
+      database_service_filter: 'my-app_db'
+    secrets:
+      vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
+      vps_host: ${{ secrets.VPS_HOST }}
+      vps_user: ${{ secrets.VPS_USER }}
+```
+
+### Inputs
+
+| Input | Required | Default | Description |
+|-------|----------|---------|-------------|
+| `service_directory` | Yes | - | Directory name of the Laravel service to deploy |
+| `stack_name` | Yes | - | Docker stack name used in `docker stack deploy` |
+| `migration_container_filter` | Yes | - | Container name filter for running migrations (e.g., `my-app_web`) |
+| `database_service_filter` | Yes | - | Database service filter for health check (e.g., `my-app_db`) |
+| `deployment_path` | No | `/opt/infrastructure` | Path on VPS where the project is located |
+| `docker_compose_file` | No | `docker-compose.yml` | Docker compose file name |
+| `pre_deployment_script` | No | - | Optional bash script to run before deployment |
+| `verify_service_filter` | No | `stack_name` value | Service filter for deployment verification |
+
+### Secrets
+
+| Secret | Required | Description |
+|--------|----------|-------------|
+| `vps_ssh_key` | Yes | SSH private key for VPS authentication (ED25519 format recommended) |
+| `vps_host` | Yes | VPS hostname or IP address |
+| `vps_user` | Yes | SSH username for VPS connection |
+
+### Deployment Process
+
+The workflow performs the following steps:
+
+1. **Checkout** - Checks out the repository
+2. **Setup SSH** - Configures SSH authentication with the VPS
+3. **Pre-deployment Script** (optional) - Runs custom bash commands before deployment
+4. **Deploy** - Connects to VPS, pulls latest code, and deploys to Docker Swarm
+5. **Wait for Database** - Waits for database service to be healthy
+6. **Run Laravel Migrations** - Executes migrations with `--force` flag
+7. **Verify** - Confirms deployment by checking service status
+
+### Prerequisites
+
+**On Your VPS:**
+- Docker Swarm must be initialized
+- Repository must be cloned at the deployment path (default: `/opt/infrastructure`)
+- SSH access configured for the specified user
+- `.env` file present in the service directory
+
+**In Your Repository:**
+- Configure repository secrets for SSH authentication
+- Service must have a `docker-compose.yml` file
+
+### Example
+
+See [examples/deploy-laravel-docker-swarm-example.yml](./examples/deploy-laravel-docker-swarm-example.yml)
 
 ---
 

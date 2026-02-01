@@ -1,0 +1,135 @@
+name: Deploy Laravel to Docker Swarm
+
+on:
+  workflow_call:
+    inputs:
+      service_directory:
+        required: true
+        type: string
+        description: 'Directory name of the Laravel service to deploy'
+      stack_name:
+        required: true
+        type: string
+        description: 'Docker stack name'
+      deployment_path:
+        required: false
+        type: string
+        default: '/opt/infrastructure'
+        description: 'Path on VPS where the project is located'
+      docker_compose_file:
+        required: false
+        type: string
+        default: 'docker-compose.yml'
+        description: 'Docker compose file name'
+      migration_container_filter:
+        required: true
+        type: string
+        description: 'Container name filter for running migrations (e.g., vet-center_web)'
+      database_service_filter:
+        required: true
+        type: string
+        description: 'Database service filter for health check (e.g., vet-center_db)'
+      pre_deployment_script:
+        required: false
+        type: string
+        description: 'Optional bash script to run before deployment'
+      verify_service_filter:
+        required: false
+        type: string
+        description: 'Service filter for deployment verification (defaults to stack_name)'
+    secrets:
+      vps_ssh_key:
+        required: true
+      vps_host:
+        required: true
+      vps_user:
+        required: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.vps_ssh_key }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H ${{ secrets.vps_host }} >> ~/.ssh/known_hosts
+
+      - name: Run pre-deployment script
+        if: inputs.pre_deployment_script != ''
+        run: |
+          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+          ${{ inputs.pre_deployment_script }}
+          EOF
+
+      - name: Deploy to Docker Swarm
+        run: |
+          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+            set -e
+
+            # Navigate to deployment path and pull latest changes
+            cd ${{ inputs.deployment_path }}
+            git pull origin main
+
+            # Navigate to service directory
+            cd ${{ inputs.service_directory }}
+
+            # Check if .env file exists
+            if [ -f .env ]; then
+              export $(cat .env | grep -v '^#' | xargs)
+            fi
+
+            # Deploy to Docker Swarm
+            docker stack deploy -c ${{ inputs.docker_compose_file }} ${{ inputs.stack_name }}
+
+            echo "Stack deployed successfully"
+          EOF
+
+      - name: Wait for database to be healthy
+        run: |
+          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+            echo "Waiting for database to be healthy..."
+            for i in {1..30}; do
+              if docker service ps ${{ inputs.database_service_filter }} --filter "desired-state=running" --format "{{.CurrentState}}" | grep -q "Running"; then
+                echo "Database is running"
+                sleep 5  # Additional wait for database to fully initialize
+                break
+              fi
+              echo "Waiting for database... ($i/30)"
+              sleep 2
+            done
+          EOF
+
+      - name: Run Laravel migrations
+        run: |
+          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+            echo "Waiting for web service to be ready..."
+            sleep 10
+
+            echo "Running database migrations..."
+            CONTAINER_ID=$(docker ps -q -f name=${{ inputs.migration_container_filter }})
+            if [ -n "$CONTAINER_ID" ]; then
+              docker exec $CONTAINER_ID php artisan migrate --force
+              echo "Migrations completed successfully"
+            else
+              echo "Error: Could not find running container with filter: ${{ inputs.migration_container_filter }}"
+              exit 1
+            fi
+          EOF
+
+      - name: Verify deployment
+        run: |
+          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+            FILTER="${{ inputs.verify_service_filter }}"
+            if [ -z "$FILTER" ]; then
+              FILTER="${{ inputs.stack_name }}"
+            fi
+
+            echo "Verifying deployment..."
+            docker service ls | grep "$FILTER"
+          EOF

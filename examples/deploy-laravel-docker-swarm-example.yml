@@ -1,0 +1,41 @@
+# Example: Deploy Laravel to Docker Swarm
+# This example shows how to use the deploy-laravel-docker-swarm workflow for Laravel applications
+
+name: Deploy Laravel to Production
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'my-laravel-app/**'
+  workflow_dispatch:
+
+jobs:
+  # Example 1: Basic Laravel deployment
+  deploy-laravel:
+    uses: patrikjak/workflows/.github/workflows/deploy-laravel-docker-swarm.yml@main
+    with:
+      service_directory: 'veterinainakcentrum'
+      stack_name: 'vet-center'
+      migration_container_filter: 'vet-center_web'
+      database_service_filter: 'vet-center_db'
+    secrets:
+      vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
+      vps_host: ${{ secrets.VPS_HOST }}
+      vps_user: ${{ secrets.VPS_USER }}
+
+  # Example 2: Laravel with custom deployment path
+  deploy-laravel-custom:
+    uses: patrikjak/workflows/.github/workflows/deploy-laravel-docker-swarm.yml@main
+    with:
+      service_directory: 'my-app'
+      stack_name: 'my-app'
+      migration_container_filter: 'my-app_web'
+      database_service_filter: 'my-app_db'
+      deployment_path: '/var/www/projects'  # Custom deployment path
+      docker_compose_file: 'docker-compose.prod.yml'  # Custom compose file
+    secrets:
+      vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
+      vps_host: ${{ secrets.VPS_HOST }}
+      vps_user: ${{ secrets.VPS_USER }}

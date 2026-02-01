@@ -16,12 +16,14 @@ The repository contains the following reusable workflows in `.github/workflows/`
 1. **lint.yml** - PHP code linting (PHPCodeSniffer + PHPStan)
 2. **test.yml** - PHPUnit testing
 3. **build-and-push.yml** - Multi-architecture Docker image building and registry pushing
+4. **deploy-docker-swarm.yml** - Deploy non-Laravel applications to Docker Swarm via SSH
+5. **deploy-laravel-docker-swarm.yml** - Deploy Laravel applications to Docker Swarm via SSH with migrations
 
 **Release Workflows:**
-4. **release-major.yml** - Creates major version tag and retags Docker images
-5. **release-minor.yml** - Creates minor version tag and retags Docker images
-6. **release-patch.yml** - Creates patch version tag and retags Docker images
-7. **retag-images.yml** - Low-level workflow for retagging existing Docker images
+6. **release-major.yml** - Creates major version tag and retags Docker images
+7. **release-minor.yml** - Creates minor version tag and retags Docker images
+8. **release-patch.yml** - Creates patch version tag and retags Docker images
+9. **retag-images.yml** - Low-level workflow for retagging existing Docker images
 
 All workflows are **reusable workflows** that use `workflow_call` as their trigger, not standalone workflows.
 
@@ -51,6 +53,27 @@ All workflows are **reusable workflows** that use `workflow_call` as their trigg
 - Extracts version from GITHUB_REF (must be triggered in tag context)
 - Creates four version tags: full version (1.2.3), major (1), minor (1.2), and latest-stable
 - All three release workflows pass the same inputs/secrets to retag-images.yml
+
+**Docker Swarm Deployment**: Two workflows for different use cases:
+
+1. **deploy-docker-swarm.yml** (Generic):
+   - Deploys non-Laravel applications to Docker Swarm (Caddy, Registry, etc.)
+   - Simpler workflow without Laravel-specific features
+   - Supports pre-deployment scripts for custom setup
+   - Deployment process: checkout → SSH setup → pre-deployment script → deploy to swarm → verify
+
+2. **deploy-laravel-docker-swarm.yml** (Laravel-specific):
+   - Deploys Laravel applications with automatic migrations
+   - Requires migration_container_filter and database_service_filter (not optional)
+   - Always waits for database to be healthy before running migrations
+   - Deployment process: checkout → SSH setup → pre-deployment script → deploy to swarm → wait for DB → run migrations → verify
+   - Migrations always run with `--force` flag for production
+
+Both workflows:
+- Use SSH authentication with ED25519 keys
+- Configurable deployment path (defaults to `/opt/infrastructure`)
+- Optional pre-deployment script execution
+- Verification step checks service status using stack name or custom filter
 
 ## Common Development Tasks
 

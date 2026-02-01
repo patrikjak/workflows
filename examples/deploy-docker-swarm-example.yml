@@ -1,0 +1,59 @@
+# Example: Deploy to Docker Swarm (Non-Laravel)
+# This example shows how to use the deploy-docker-swarm workflow for non-Laravel applications
+
+name: Deploy to Production
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'my-service/**'
+  workflow_dispatch:
+
+jobs:
+  # Example 1: Simple deployment
+  deploy-simple:
+    uses: patrikjak/workflows/.github/workflows/deploy-docker-swarm.yml@main
+    with:
+      service_directory: 'caddy'
+      stack_name: 'caddy'
+      verify_service_filter: 'caddy_caddy'  # Optional: custom verification filter
+    secrets:
+      vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
+      vps_host: ${{ secrets.VPS_HOST }}
+      vps_user: ${{ secrets.VPS_USER }}
+
+  # Example 2: Deployment with pre-deployment script
+  deploy-with-setup:
+    uses: patrikjak/workflows/.github/workflows/deploy-docker-swarm.yml@main
+    with:
+      service_directory: 'registry'
+      stack_name: 'registry'
+      verify_service_filter: 'registry_registry'
+      pre_deployment_script: |
+        # Create auth directory
+        mkdir -p /opt/infrastructure/registry/auth
+
+        # Create htpasswd file from secret
+        echo '${{ secrets.REGISTRY_HTPASSWD }}' | base64 -d > /opt/infrastructure/registry/auth/htpasswd
+        chmod 600 /opt/infrastructure/registry/auth/htpasswd
+
+        # Any other setup commands...
+    secrets:
+      vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
+      vps_host: ${{ secrets.VPS_HOST }}
+      vps_user: ${{ secrets.VPS_USER }}
+
+  # Example 3: Custom deployment path and compose file
+  deploy-custom:
+    uses: patrikjak/workflows/.github/workflows/deploy-docker-swarm.yml@main
+    with:
+      service_directory: 'my-app'
+      stack_name: 'my-app'
+      deployment_path: '/var/www/projects'  # Custom deployment path
+      docker_compose_file: 'docker-compose.prod.yml'  # Custom compose file
+    secrets:
+      vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
+      vps_host: ${{ secrets.VPS_HOST }}
+      vps_user: ${{ secrets.VPS_USER }}
