@@ -39,3 +39,63 @@ jobs:
       vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
       vps_host: ${{ secrets.VPS_HOST }}
       vps_user: ${{ secrets.VPS_USER }}
+
+  # Example 3: Deploy specific Docker image version
+  deploy-laravel-version:
+    uses: patrikjak/workflows/.github/workflows/deploy-laravel-docker-swarm.yml@main
+    with:
+      service_directory: 'my-app'
+      stack_name: 'my-app'
+      migration_container_filter: 'my-app_web'
+      database_service_filter: 'my-app_db'
+      image_tag: 'v2.1.0'  # Deploy specific image tag
+      images_to_pull: 'registry.example.com/my-app:${IMAGE_TAG}'  # Force pull image
+    secrets:
+      vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
+      vps_host: ${{ secrets.VPS_HOST }}
+      vps_user: ${{ secrets.VPS_USER }}
+
+  # Example 4: Deploy with commit SHA
+  deploy-laravel-commit:
+    uses: patrikjak/workflows/.github/workflows/deploy-laravel-docker-swarm.yml@main
+    with:
+      service_directory: 'my-app'
+      stack_name: 'my-app'
+      migration_container_filter: 'my-app_web'
+      database_service_filter: 'my-app_db'
+      image_tag: 'sha-abc123def456'  # Deploy by commit SHA
+      images_to_pull: 'registry.example.com/my-app:${IMAGE_TAG}'
+    secrets:
+      vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
+      vps_host: ${{ secrets.VPS_HOST }}
+      vps_user: ${{ secrets.VPS_USER }}
+
+  # Example 5: Deploy with multiple images (app + worker)
+  deploy-laravel-multi-image:
+    uses: patrikjak/workflows/.github/workflows/deploy-laravel-docker-swarm.yml@main
+    with:
+      service_directory: 'my-app'
+      stack_name: 'my-app'
+      migration_container_filter: 'my-app_web'
+      database_service_filter: 'my-app_db'
+      image_tag: 'v2.1.0'
+      images_to_pull: 'registry.example.com/my-app:${IMAGE_TAG},registry.example.com/worker:${IMAGE_TAG}'  # Pull all images before deploy
+    secrets:
+      vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
+      vps_host: ${{ secrets.VPS_HOST }}
+      vps_user: ${{ secrets.VPS_USER }}
+
+  # Example 6: Deploy from infrastructure repo (compose file changed, images already up to date)
+  # Use pull_compose: true to pull latest compose definitions from git on the VPS before deploying
+  deploy-laravel-infra-change:
+    uses: patrikjak/workflows/.github/workflows/deploy-laravel-docker-swarm.yml@main
+    with:
+      service_directory: 'my-app'
+      stack_name: 'my-app'
+      migration_container_filter: 'my-app_web'
+      database_service_filter: 'my-app_db'
+      pull_compose: true  # Pull latest compose files from git on VPS
+    secrets:
+      vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
+      vps_host: ${{ secrets.VPS_HOST }}
+      vps_user: ${{ secrets.VPS_USER }}

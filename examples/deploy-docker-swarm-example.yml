@@ -57,3 +57,42 @@ jobs:
       vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
       vps_host: ${{ secrets.VPS_HOST }}
       vps_user: ${{ secrets.VPS_USER }}
+
+  # Example 4: Deploy specific Docker image version
+  deploy-version:
+    uses: patrikjak/workflows/.github/workflows/deploy-docker-swarm.yml@main
+    with:
+      service_directory: 'my-app'
+      stack_name: 'my-app'
+      image_tag: 'v1.2.3'  # Deploy specific image tag (or sha-abc123, latest, etc.)
+      images_to_pull: 'registry.example.com/my-app:${IMAGE_TAG}'  # Force pull image before deploy
+    secrets:
+      vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
+      vps_host: ${{ secrets.VPS_HOST }}
+      vps_user: ${{ secrets.VPS_USER }}
+
+  # Example 5: Deploy with multiple images
+  deploy-multi-image:
+    uses: patrikjak/workflows/.github/workflows/deploy-docker-swarm.yml@main
+    with:
+      service_directory: 'my-app'
+      stack_name: 'my-app'
+      image_tag: 'sha-abc123def'  # Deploy specific commit SHA
+      images_to_pull: 'registry.example.com/app:${IMAGE_TAG},registry.example.com/worker:${IMAGE_TAG}'
+    secrets:
+      vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
+      vps_host: ${{ secrets.VPS_HOST }}
+      vps_user: ${{ secrets.VPS_USER }}
+
+  # Example 6: Deploy from infrastructure repo (compose file changed, images already up to date)
+  # Use pull_compose: true to pull latest compose definitions from git on the VPS before deploying
+  deploy-infra-change:
+    uses: patrikjak/workflows/.github/workflows/deploy-docker-swarm.yml@main
+    with:
+      service_directory: 'my-app'
+      stack_name: 'my-app'
+      pull_compose: true  # Pull latest compose files from git on VPS
+    secrets:
+      vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
+      vps_host: ${{ secrets.VPS_HOST }}
+      vps_user: ${{ secrets.VPS_USER }}

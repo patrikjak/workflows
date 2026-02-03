@@ -72,8 +72,17 @@ All workflows are **reusable workflows** that use `workflow_call` as their trigg
 Both workflows:
 - Use SSH authentication with ED25519 keys
 - Configurable deployment path (defaults to `/opt/infrastructure`)
+- Support deploying specific Docker image versions via `image_tag` input
+  - Defaults to `latest` if not specified
+  - Set as IMAGE_TAG environment variable for docker-compose files to reference
+  - Examples: `latest`, `v1.2.3`, `sha-abc123def`
+- Optional `images_to_pull` input to force pull specific images before deployment
+  - Comma-separated list with ${IMAGE_TAG} placeholder support
+  - Ensures latest version of images are pulled even if tag already exists locally
+  - Example: `registry.example.com/app:${IMAGE_TAG},registry.example.com/nginx:${IMAGE_TAG}`
 - Optional pre-deployment script execution
 - Verification step checks service status using stack name or custom filter
+- Git repository is pulled from main branch only to get latest compose file definitions
 
 ## Common Development Tasks
 

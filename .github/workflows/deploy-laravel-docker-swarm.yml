@@ -37,6 +37,20 @@ on:
         required: false
         type: string
         description: 'Service filter for deployment verification (defaults to stack_name)'
+      image_tag:
+        required: false
+        type: string
+        default: 'latest'
+        description: 'Docker image tag to deploy (e.g., latest, v1.2.3, sha-abc123). Defaults to latest'
+      images_to_pull:
+        required: false
+        type: string
+        description: 'Comma-separated list of image names to pull before deployment (e.g., registry.example.com/app:${IMAGE_TAG},registry.example.com/nginx:${IMAGE_TAG})'
+      pull_compose:
+        required: false
+        type: boolean
+        default: false
+        description: 'Pull latest compose files from git on the VPS before deploying. Set to true when deploying from the infrastructure repo.'
     secrets:
       vps_ssh_key:
         required: true
@@ -67,42 +81,83 @@ jobs:
           ${{ inputs.pre_deployment_script }}
           EOF
 
+      - name: Pull Docker images
+        if: inputs.images_to_pull != ''
+        run: |
+          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+            set -e
+            export IMAGE_TAG="${{ inputs.image_tag }}"
+
+            echo "Pulling Docker images with tag: ${IMAGE_TAG}"
+            IFS=',' read -ra IMAGES <<< "${{ inputs.images_to_pull }}"
+            for image in "${IMAGES[@]}"; do
+              image_with_tag=$(echo "$image" | sed "s/\${IMAGE_TAG}/${IMAGE_TAG}/g")
+              PULLED=false
+              for attempt in 1 2 3; do
+                echo "Pulling: $image_with_tag (attempt $attempt/3)"
+                if docker pull "$image_with_tag"; then
+                  PULLED=true
+                  break
+                fi
+                if [ $attempt -lt 3 ]; then
+                  WAIT=$((attempt * 2))
+                  echo "Pull failed, retrying in ${WAIT}s..."
+                  sleep $WAIT
+                fi
+              done
+              if [ "$PULLED" = false ]; then
+                echo "Error: Failed to pull $image_with_tag after 3 attempts"
+                exit 1
+              fi
+            done
+            echo "All images pulled successfully"
+          EOF
+
       - name: Deploy to Docker Swarm
         run: |
           ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
             set -e
 
-            # Navigate to deployment path and pull latest changes
             cd ${{ inputs.deployment_path }}
-            git pull origin main
 
-            # Navigate to service directory
+            if [ "${{ inputs.pull_compose }}" = "true" ]; then
+              echo "Pulling latest compose files..."
+              git pull origin main
+            fi
+
             cd ${{ inputs.service_directory }}
 
-            # Check if .env file exists
+            export IMAGE_TAG="${{ inputs.image_tag }}"
+
             if [ -f .env ]; then
               export $(cat .env | grep -v '^#' | xargs)
             fi
 
-            # Deploy to Docker Swarm
             docker stack deploy -c ${{ inputs.docker_compose_file }} ${{ inputs.stack_name }}
-
-            echo "Stack deployed successfully"
+            echo "Stack deployed successfully with image tag: ${IMAGE_TAG}"
           EOF
 
       - name: Wait for database to be healthy
         run: |
           ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
             echo "Waiting for database to be healthy..."
+            DB_READY=false
             for i in {1..30}; do
               if docker service ps ${{ inputs.database_service_filter }} --filter "desired-state=running" --format "{{.CurrentState}}" | grep -q "Running"; then
                 echo "Database is running"
-                sleep 5  # Additional wait for database to fully initialize
+                sleep 5
+                DB_READY=true
                 break
               fi
               echo "Waiting for database... ($i/30)"
               sleep 2
             done
+
+            if [ "$DB_READY" = false ]; then
+              echo "Error: Database service '${{ inputs.database_service_filter }}' did not become healthy within 60 seconds"
+              docker service ps ${{ inputs.database_service_filter }} --format "{{.Name}}\t{{.CurrentState}}\t{{.Error}}"
+              exit 1
+            fi
           EOF
 
       - name: Run Laravel migrations
@@ -125,11 +180,21 @@ jobs:
       - name: Verify deployment
         run: |
           ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+            set -e
             FILTER="${{ inputs.verify_service_filter }}"
             if [ -z "$FILTER" ]; then
               FILTER="${{ inputs.stack_name }}"
             fi
 
             echo "Verifying deployment..."
-            docker service ls | grep "$FILTER"
+            SERVICES=$(docker service ls | grep "$FILTER")
+            if [ -z "$SERVICES" ]; then
+              echo "Error: No services found matching filter '$FILTER'"
+              exit 1
+            fi
+            echo "$SERVICES"
+
+            echo ""
+            echo "Running tasks for matched services:"
+            docker service ps $(echo "$SERVICES" | awk '{print $2}') --filter "desired-state=running" --format "{{.Name}}\t{{.CurrentState}}\t{{.Image}}"
           EOF
