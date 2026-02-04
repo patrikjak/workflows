@@ -91,11 +91,15 @@ jobs:
           EOF
 
       - name: Login to Docker Registry
-        if: secrets.registry_url != '' && inputs.images_to_pull != ''
+        if: env.REGISTRY_URL != '' && inputs.images_to_pull != ''
+        env:
+          REGISTRY_URL: ${{ secrets.registry_url }}
+          REGISTRY_USERNAME: ${{ secrets.registry_username }}
+          REGISTRY_PASSWORD: ${{ secrets.registry_password }}
         run: |
           ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
-            echo "${{ secrets.registry_password }}" | docker login ${{ secrets.registry_url }} -u ${{ secrets.registry_username }} --password-stdin
-            echo "Logged in to ${{ secrets.registry_url }}"
+            echo "$REGISTRY_PASSWORD" | docker login $REGISTRY_URL -u $REGISTRY_USERNAME --password-stdin
+            echo "Logged in to $REGISTRY_URL"
           EOF
 
       - name: Pull Docker images
