@@ -60,13 +60,13 @@ All workflows are **reusable workflows** that use `workflow_call` as their trigg
    - Deploys non-Laravel applications to Docker Swarm (Caddy, Registry, etc.)
    - Simpler workflow without Laravel-specific features
    - Supports pre-deployment scripts for custom setup
-   - Deployment process: checkout → SSH setup → pre-deployment script → deploy to swarm → verify
+   - Deployment process: checkout → SSH setup → pre-deployment script → registry login → pull images → deploy to swarm → verify
 
 2. **deploy-laravel-docker-swarm.yml** (Laravel-specific):
    - Deploys Laravel applications with automatic migrations
    - Requires migration_container_filter and database_service_filter (not optional)
-   - Always waits for database to be healthy before running migrations
-   - Deployment process: checkout → SSH setup → pre-deployment script → deploy to swarm → wait for DB → run migrations → verify
+   - Always waits for database to be healthy before running migrations (fails with exit 1 on timeout)
+   - Deployment process: checkout → SSH setup → pre-deployment script → registry login → pull images → deploy to swarm → wait for DB → run migrations → verify
    - Migrations always run with `--force` flag for production
 
 Both workflows:
@@ -78,11 +78,19 @@ Both workflows:
   - Examples: `latest`, `v1.2.3`, `sha-abc123def`
 - Optional `images_to_pull` input to force pull specific images before deployment
   - Comma-separated list with ${IMAGE_TAG} placeholder support
-  - Ensures latest version of images are pulled even if tag already exists locally
+  - Pull step has retry logic: 3 attempts with exponential backoff (2s, 4s)
+  - Fails immediately with the image name if all retries are exhausted
   - Example: `registry.example.com/app:${IMAGE_TAG},registry.example.com/nginx:${IMAGE_TAG}`
+- Optional private registry login via `registry_url`, `registry_username`, `registry_password` secrets
+  - Login step runs on the VPS before pulling, only when registry secrets are provided
+  - Required when `images_to_pull` references a private registry
+  - Skipped automatically when no registry secrets are passed (public images)
+- Optional `pull_compose` boolean input (default: `false`)
+  - When `true`, runs `git pull origin main` on the VPS at deployment_path before deploying
+  - Use when triggered from the infrastructure repo (compose files changed)
+  - Leave as default when triggered from the project repo (images changed, compose already up to date)
 - Optional pre-deployment script execution
-- Verification step checks service status using stack name or custom filter
-- Git repository is pulled from main branch only to get latest compose file definitions
+- Verification step checks service status and prints running task names, states, and image tags
 
 ## Common Development Tasks
 

@@ -58,6 +58,15 @@ on:
         required: true
       vps_user:
         required: true
+      registry_url:
+        required: false
+        description: 'Docker registry URL for login (required when pulling from private registries)'
+      registry_username:
+        required: false
+        description: 'Docker registry username'
+      registry_password:
+        required: false
+        description: 'Docker registry password'
 
 jobs:
   deploy:
@@ -79,6 +88,14 @@ jobs:
         run: |
           ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
           ${{ inputs.pre_deployment_script }}
+          EOF
+
+      - name: Login to Docker Registry
+        if: secrets.registry_url != '' && inputs.images_to_pull != ''
+        run: |
+          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+            echo "${{ secrets.registry_password }}" | docker login ${{ secrets.registry_url }} -u ${{ secrets.registry_username }} --password-stdin
+            echo "Logged in to ${{ secrets.registry_url }}"
           EOF
 
       - name: Pull Docker images
