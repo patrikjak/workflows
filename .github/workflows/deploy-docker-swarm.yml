@@ -83,15 +83,19 @@ jobs:
           EOF
 
       - name: Login to Docker Registry
-        if: secrets.registry_url != '' && inputs.images_to_pull != ''
+        if: inputs.images_to_pull != ''
         env:
           REGISTRY_URL: ${{ secrets.registry_url }}
           REGISTRY_USERNAME: ${{ secrets.registry_username }}
           REGISTRY_PASSWORD: ${{ secrets.registry_password }}
         run: |
           ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << EOF
-            echo "$REGISTRY_PASSWORD" | docker login $REGISTRY_URL -u $REGISTRY_USERNAME --password-stdin
-            echo "Logged in to $REGISTRY_URL"
+            if [ -n "$REGISTRY_URL" ] && [ -n "$REGISTRY_USERNAME" ] && [ -n "$REGISTRY_PASSWORD" ]; then
+              echo "$REGISTRY_PASSWORD" | docker login $REGISTRY_URL -u $REGISTRY_USERNAME --password-stdin
+              echo "Logged in to $REGISTRY_URL"
+            else
+              echo "Registry credentials not provided, skipping login (assuming public images)"
+            fi
           EOF
 
       - name: Pull Docker images
