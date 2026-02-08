@@ -1,6 +1,6 @@
 # GitHub Workflows
 
-Reusable GitHub Actions workflows for PHP projects with Docker support.
+Reusable GitHub Actions workflows for PHP projects with Docker and package release support.
 
 ## Available Workflows
 
@@ -10,6 +10,7 @@ Reusable GitHub Actions workflows for PHP projects with Docker support.
 - **[Deploy to Docker Swarm](#deploy-to-docker-swarm-workflow)** - Deploy applications to Docker Swarm via SSH
 - **[Deploy Laravel to Docker Swarm](#deploy-laravel-to-docker-swarm-workflow)** - Deploy Laravel applications with migrations to Docker Swarm
 - **[Release](#release-workflows)** - Automated versioning and Docker image retagging
+- **[Release Package](#release-package-workflow)** - Automated versioning for Composer packages (no Docker)
 - **[Retag Images](#retag-images-workflow)** - Retag existing Docker images with version numbers
 
 ## Quick Start
@@ -435,6 +436,77 @@ All release workflows use semantic versioning with a `v` prefix:
 - Major: `v2.0.0`
 - Minor: `v1.3.0`
 - Patch: `v1.2.4`
+
+---
+
+## Release Package Workflow
+
+Automated semantic versioning for Composer packages and other non-Docker projects. Creates git tags and publishes GitHub Releases with auto-generated release notes.
+
+### Usage
+
+```yaml
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: 'Release type'
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+jobs:
+  release:
+    uses: patrikjak/workflows/.github/workflows/release-package.yml@main
+    with:
+      release_type: ${{ inputs.release_type }}
+    permissions:
+      contents: write
+```
+
+### Inputs
+
+| Input | Required | Default | Description |
+|-------|----------|---------|-------------|
+| `release_type` | Yes | - | Release type: `major`, `minor`, or `patch` |
+
+### Outputs
+
+| Output | Description |
+|--------|-------------|
+| `version` | New version tag (e.g., `v1.2.3`) |
+| `previous_version` | Previous version tag |
+
+### Permissions
+
+The calling workflow must grant `contents: write` permission for creating tags and releases.
+
+### What It Does
+
+1. **Get Latest Tag** - Finds the most recent git tag (or starts at `v0.0.0`)
+2. **Calculate Version** - Increments major, minor, or patch based on input
+3. **Create Tag** - Creates and pushes the new version tag
+4. **GitHub Release** - Creates a release with auto-generated release notes from commits
+
+### Version Tag Format
+
+All releases use semantic versioning with a `v` prefix:
+- Major: `v2.0.0`
+- Minor: `v1.3.0`
+- Patch: `v1.2.4`
+
+### Prerequisites
+
+- The repository must have `contents: write` permission granted to the workflow
+
+### Example
+
+See [examples/release-package-example.yml](./examples/release-package-example.yml)
 
 ---
 

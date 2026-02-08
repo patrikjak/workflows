@@ -1,0 +1,107 @@
+name: Release Package
+
+on:
+  workflow_call:
+    inputs:
+      release_type:
+        required: true
+        type: string
+        description: 'Release type: major, minor, or patch'
+    outputs:
+      version:
+        description: 'New version tag (e.g., v1.2.3)'
+        value: ${{ jobs.release.outputs.version }}
+      previous_version:
+        description: 'Previous version tag'
+        value: ${{ jobs.release.outputs.previous_version }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    name: Release ${{ inputs.release_type }}
+
+    permissions:
+      contents: write
+
+    outputs:
+      version: ${{ steps.new_version.outputs.version }}
+      previous_version: ${{ steps.latest_tag.outputs.tag }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Get latest tag
+        id: latest_tag
+        run: |
+          LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
+          echo "tag=$LATEST_TAG" >> $GITHUB_OUTPUT
+          echo "Latest tag: $LATEST_TAG"
+
+      - name: Check for changes since last tag
+        run: |
+          LATEST_TAG="${{ steps.latest_tag.outputs.tag }}"
+
+          if [ "$LATEST_TAG" != "v0.0.0" ]; then
+            CHANGES=$(git log "${LATEST_TAG}..HEAD" --oneline)
+
+            if [ -z "$CHANGES" ]; then
+              echo "::error::No changes since ${LATEST_TAG}. Nothing to release."
+              exit 1
+            fi
+
+            echo "Changes since ${LATEST_TAG}:"
+            echo "$CHANGES"
+          fi
+
+      - name: Calculate new version
+        id: new_version
+        run: |
+          LATEST_TAG="${{ steps.latest_tag.outputs.tag }}"
+          VERSION=${LATEST_TAG#v}
+          MAJOR=$(echo $VERSION | cut -d. -f1)
+          MINOR=$(echo $VERSION | cut -d. -f2)
+          PATCH=$(echo $VERSION | cut -d. -f3)
+
+          case "${{ inputs.release_type }}" in
+            major)
+              NEW_VERSION="v$((MAJOR + 1)).0.0"
+              ;;
+            minor)
+              NEW_VERSION="v${MAJOR}.$((MINOR + 1)).0"
+              ;;
+            patch)
+              NEW_VERSION="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+              ;;
+          esac
+
+          echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
+          echo "New version: $NEW_VERSION"
+
+      - name: Create and push tag
+        run: |
+          git tag ${{ steps.new_version.outputs.version }}
+          git push origin ${{ steps.new_version.outputs.version }}
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.new_version.outputs.version }}
+          name: ${{ steps.new_version.outputs.version }}
+          generate_release_notes: true
+
+      - name: Summary
+        run: |
+          echo "## Release Created" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- Previous version: ${{ steps.latest_tag.outputs.tag }}" >> $GITHUB_STEP_SUMMARY
+          echo "- New version: ${{ steps.new_version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Release type: ${{ inputs.release_type }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY

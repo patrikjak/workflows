@@ -1,0 +1,28 @@
+# Example: Using the Release Package workflow
+# Place this file in your repository at: .github/workflows/release.yml
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: 'Release type'
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+jobs:
+  release:
+    uses: patrikjak/workflows/.github/workflows/release-package.yml@main
+    with:
+      release_type: ${{ inputs.release_type }}
+    permissions:
+      contents: write
+
+# Prerequisites:
+# - Your repository must have at least one existing commit
+# - The workflow needs write permissions to create tags and releases
