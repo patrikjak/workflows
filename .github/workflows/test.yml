@@ -7,14 +7,22 @@ on:
         required: false
         default: '8.4'
         type: string
+      codecov-slug:
+        required: false
+        default: ''
+        type: string
     secrets:
       composer_auth_token:
+        required: false
+      codecov-token:
         required: false
 
 jobs:
   test:
     runs-on: ubuntu-latest
     name: Run Tests
+    env:
+      XDEBUG_MODE: coverage
 
     steps:
       - uses: actions/checkout@v4
@@ -22,6 +30,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ inputs.php-version }}
+          coverage: xdebug
 
       - name: Set up Composer auth
         run: |
@@ -33,4 +42,12 @@ jobs:
         run: composer install -q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist
 
       - name: PHPUnit tests
-        run: vendor/phpunit/phpunit/phpunit --configuration phpunit.xml
+        run: vendor/phpunit/phpunit/phpunit --configuration phpunit.xml --coverage-clover ./coverage.xml
+
+      - name: Upload coverage to Codecov
+        if: ${{ inputs.codecov-slug != '' }}
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.codecov-token }}
+          slug: ${{ inputs.codecov-slug }}
+          files: ./coverage.xml
