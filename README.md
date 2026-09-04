@@ -73,7 +73,8 @@ See [examples/lint-example.yml](./examples/lint-example.yml)
 
 ## Test Workflow
 
-Runs PHPUnit tests.
+Runs PHPUnit tests. Optionally provisions a database service container for tests that need a
+real database instead of sqlite.
 
 ### Usage
 
@@ -85,7 +86,8 @@ jobs:
   test:
     uses: patrikjak/workflows/.github/workflows/test.yml@main
     with:
-      php-version: '8.4'  # Optional, defaults to 8.4
+      php-version: '8.4'      # Optional, defaults to 8.4
+      database: 'mariadb'     # Optional; '' (default) runs without a database service
     secrets:
       composer_auth_token: ${{ secrets.COMPOSER_AUTH_TOKEN }}  # Optional
 ```
@@ -95,12 +97,23 @@ jobs:
 | Input | Required | Default | Description |
 |-------|----------|---------|-------------|
 | `php-version` | No | `8.4` | PHP version to use for testing |
+| `codecov-slug` | No | `''` | `owner/repo` slug; when set, uploads `coverage.xml` to Codecov |
+| `database` | No | `''` | Database service to provision: `''` (none) or `mariadb` |
+| `database-version` | No | `11` | Image tag for the database service (used when `database` is set) |
+
+When `database: 'mariadb'` is set, the workflow starts a `mariadb` service container
+(database/user/password all `testing`, exposed on `127.0.0.1:3306`) and exports `DB_HOST` and
+`DB_PORT` to the job environment. Your `phpunit.xml` is responsible for the rest of the `DB_*`
+values (connection, database name, credentials) — set them there to match, e.g. database
+`testing`, username `testing`, password `testing`. `pdo_mysql` and `mysqli` are installed for
+this path.
 
 ### Secrets
 
 | Secret | Required | Description |
 |--------|----------|-------------|
 | `composer_auth_token` | No | GitHub personal access token for private Composer packages. Configures `github-oauth.github.com` authentication |
+| `codecov-token` | No | Codecov upload token, used when `codecov-slug` is set |
 
 ### Prerequisites
 

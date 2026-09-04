@@ -11,6 +11,16 @@ on:
         required: false
         default: ''
         type: string
+      database:
+        required: false
+        default: ''
+        type: string
+        description: "Database service to provision for tests: '' (none) or 'mariadb'."
+      database-version:
+        required: false
+        default: '11'
+        type: string
+        description: "Image tag for the database service (used when 'database' is set)."
     secrets:
       composer_auth_token:
         required: false
@@ -19,6 +29,7 @@ on:
 
 jobs:
   test:
+    if: ${{ inputs.database == '' }}
     runs-on: ubuntu-latest
     name: Run Tests
     env:
@@ -30,6 +41,60 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ inputs.php-version }}
+          coverage: xdebug
+
+      - name: Set up Composer auth
+        run: |
+          if [ -n "${{ secrets.composer_auth_token }}" ]; then
+            composer config --global --auth github-oauth.github.com ${{ secrets.composer_auth_token }}
+          fi
+
+      - name: Install dependencies
+        run: composer install -q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist
+
+      - name: PHPUnit tests
+        run: vendor/phpunit/phpunit/phpunit --configuration phpunit.xml --coverage-clover ./coverage.xml
+
+      - name: Upload coverage to Codecov
+        if: ${{ inputs.codecov-slug != '' }}
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.codecov-token }}
+          slug: ${{ inputs.codecov-slug }}
+          files: ./coverage.xml
+
+  test-mariadb:
+    if: ${{ inputs.database == 'mariadb' }}
+    runs-on: ubuntu-latest
+    name: Run Tests (MariaDB)
+    env:
+      XDEBUG_MODE: coverage
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+
+    services:
+      mariadb:
+        image: mariadb:${{ inputs.database-version }}
+        env:
+          MARIADB_DATABASE: testing
+          MARIADB_USER: testing
+          MARIADB_PASSWORD: testing
+          MARIADB_ROOT_PASSWORD: testing
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ inputs.php-version }}
+          extensions: pdo_mysql, mysqli
           coverage: xdebug
 
       - name: Set up Composer auth
