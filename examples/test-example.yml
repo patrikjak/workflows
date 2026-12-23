@@ -15,9 +15,13 @@ jobs:
     with:
       # Optional: Specify PHP version (defaults to 8.4)
       php-version: '8.4'
-      # Optional: provision a database service ('' = none, 'mariadb')
-      # database: 'mariadb'
-      # database-version: '11'
+      # Optional: provision a database service ('' = none, 'mariadb', 'postgres')
+      # database: 'postgres'
+      # database-version: '17'
+      # Optional: name, user and password of the test database (defaults to testing)
+      # database-name: 'myapp_test'
+      # Optional: collect coverage and upload it to Codecov
+      # codecov-slug: 'myorg/myapp'
     secrets:
       # Optional: GitHub token for private Composer packages
       composer_auth_token: ${{ secrets.COMPOSER_AUTH_TOKEN }}

@@ -19,111 +19,15 @@ on:
 permissions:
   contents: read
 
-# Parallel releases would calculate the same version.
-concurrency:
-  group: release-images
-  cancel-in-progress: false
-
 jobs:
-  prepare:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    outputs:
-      version: ${{ steps.version_without_prefix.outputs.version }}
-      tag: ${{ steps.new_version.outputs.version }}
-      previous_tag: ${{ steps.latest_tag.outputs.tag }}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Get latest tag
-        id: latest_tag
-        run: |
-          LATEST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
-          echo "tag=$LATEST_TAG" >> "$GITHUB_OUTPUT"
-          echo "Latest tag: $LATEST_TAG"
-
-      - name: Calculate new version
-        id: new_version
-        env:
-          LATEST_TAG: ${{ steps.latest_tag.outputs.tag }}
-        run: |
-          VERSION=${LATEST_TAG#v}
-          MAJOR=$(echo "$VERSION" | cut -d. -f1)
-          NEW_MAJOR=$((MAJOR + 1))
-          NEW_VERSION="v${NEW_MAJOR}.0.0"
-          echo "version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
-          echo "New version: $NEW_VERSION"
-
-      - name: Strip v prefix for output
-        id: version_without_prefix
-        env:
-          VERSION: ${{ steps.new_version.outputs.version }}
-        run: |
-          echo "version=${VERSION#v}" >> "$GITHUB_OUTPUT"
-
-      - name: Login to Docker Registry
-        uses: docker/login-action@v4
-        with:
-          registry: ${{ secrets.registry_url }}
-          username: ${{ secrets.registry_username }}
-          password: ${{ secrets.registry_password }}
-
-      - name: Check that images exist for this commit
-        env:
-          IMAGES: ${{ toJSON(fromJSON(inputs.images)) }}
-          REGISTRY_URL: ${{ secrets.registry_url }}
-        run: |
-          MISSING=0
-          for name in $(jq -r '.[].name' <<< "$IMAGES"); do
-            if ! docker buildx imagetools inspect "$REGISTRY_URL/$name:sha-$GITHUB_SHA" > /dev/null; then
-              echo "::error::Image $name:sha-$GITHUB_SHA not found. Build and push this commit before releasing it."
-              MISSING=1
-            fi
-          done
-          exit "$MISSING"
-
-  retag-images:
-    needs: prepare
-    uses: ./.github/workflows/retag-images.yml
+  release:
+    uses: ./.github/workflows/release-images.yml
     with:
+      release_type: major
       images: ${{ inputs.images }}
-      version: ${{ needs.prepare.outputs.version }}
+    permissions:
+      contents: write
     secrets:
       registry_url: ${{ secrets.registry_url }}
       registry_username: ${{ secrets.registry_username }}
       registry_password: ${{ secrets.registry_password }}
-
-  # Runs last: a failed release leaves no git tag behind, so a rerun gets the same version.
-  create-tag:
-    needs: [prepare, retag-images]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Create and push tag
-        env:
-          TAG: ${{ needs.prepare.outputs.tag }}
-        run: |
-          git tag "$TAG"
-          git push origin "refs/tags/$TAG"
-
-      - name: Summary
-        env:
-          TAG: ${{ needs.prepare.outputs.tag }}
-          PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
-        run: |
-          {
-            echo "## Release Created"
-            echo ""
-            echo "- Previous version: $PREVIOUS_TAG"
-            echo "- New version: $TAG"
-          } >> "$GITHUB_STEP_SUMMARY"

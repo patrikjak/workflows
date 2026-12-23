@@ -11,16 +11,27 @@ on:
         required: false
         default: ''
         type: string
+        description: "Codecov repository slug. Coverage is only collected when this is set."
       database:
         required: false
         default: ''
         type: string
-        description: "Database service to provision for tests: '' (none) or 'mariadb'."
+        description: "Database service to provision for tests: '' (none), 'mariadb' or 'postgres'."
       database-version:
         required: false
-        default: '11'
+        default: ''
         type: string
-        description: "Image tag for the database service (used when 'database' is set)."
+        description: "Image tag for the database service. Defaults to 11 for MariaDB and 17 for PostgreSQL."
+      database-name:
+        required: false
+        default: 'testing'
+        type: string
+        description: "Name, user and password of the test database."
+      database-host:
+        required: false
+        default: '127.0.0.1'
+        type: string
+        description: "Host the tests connect to. A custom name is mapped to the database service."
     secrets:
       composer_auth_token:
         required: false
@@ -32,61 +43,19 @@ permissions:
 
 jobs:
   test:
-    if: ${{ inputs.database == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    name: Run Tests
-    env:
-      XDEBUG_MODE: coverage
+    name: Run Tests${{ inputs.database == 'mariadb' && ' (MariaDB)' || inputs.database == 'postgres' && ' (PostgreSQL)' || '' }}
 
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: ${{ inputs.php-version }}
-          coverage: xdebug
-
-      - name: Set up Composer auth
-        env:
-          COMPOSER_AUTH_TOKEN: ${{ secrets.composer_auth_token }}
-        run: |
-          if [ -n "$COMPOSER_AUTH_TOKEN" ]; then
-            composer config --global --auth github-oauth.github.com "$COMPOSER_AUTH_TOKEN"
-          fi
-
-      - name: Install dependencies
-        run: composer install -q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist
-
-      - name: PHPUnit tests
-        run: vendor/phpunit/phpunit/phpunit --configuration phpunit.xml --coverage-clover ./coverage.xml
-
-      - name: Upload coverage to Codecov
-        if: ${{ inputs.codecov-slug != '' }}
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.codecov-token }}
-          slug: ${{ inputs.codecov-slug }}
-          files: ./coverage.xml
-
-  test-mariadb:
-    if: ${{ inputs.database == 'mariadb' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    name: Run Tests (MariaDB)
-    env:
-      XDEBUG_MODE: coverage
-      DB_HOST: 127.0.0.1
-      DB_PORT: '3306'
-
+    # A service with an empty image is not started.
     services:
       mariadb:
-        image: mariadb:${{ inputs.database-version }}
+        image: ${{ inputs.database == 'mariadb' && format('mariadb:{0}', inputs.database-version || '11') || '' }}
         env:
-          MARIADB_DATABASE: testing
-          MARIADB_USER: testing
-          MARIADB_PASSWORD: testing
-          MARIADB_ROOT_PASSWORD: testing
+          MARIADB_DATABASE: ${{ inputs.database-name }}
+          MARIADB_USER: ${{ inputs.database-name }}
+          MARIADB_PASSWORD: ${{ inputs.database-name }}
+          MARIADB_ROOT_PASSWORD: ${{ inputs.database-name }}
         ports:
           - 3306:3306
         options: >-
@@ -94,15 +63,52 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=15
+      postgres:
+        image: ${{ inputs.database == 'postgres' && format('postgres:{0}', inputs.database-version || '17') || '' }}
+        env:
+          POSTGRES_DB: ${{ inputs.database-name }}
+          POSTGRES_USER: ${{ inputs.database-name }}
+          POSTGRES_PASSWORD: ${{ inputs.database-name }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
 
     steps:
+      - name: Configure database connection
+        if: ${{ inputs.database != '' }}
+        env:
+          DATABASE: ${{ inputs.database }}
+          DATABASE_HOST: ${{ inputs.database-host }}
+        run: |
+          case "$DATABASE" in
+            mariadb) DATABASE_PORT=3306 ;;
+            postgres) DATABASE_PORT=5432 ;;
+            *)
+              echo "::error::Unknown database '$DATABASE', use mariadb or postgres."
+              exit 1
+              ;;
+          esac
+
+          if [ "$DATABASE_HOST" != "127.0.0.1" ]; then
+            echo "127.0.0.1 $DATABASE_HOST" | sudo tee -a /etc/hosts
+          fi
+
+          {
+            echo "DB_HOST=$DATABASE_HOST"
+            echo "DB_PORT=$DATABASE_PORT"
+          } >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
 
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ inputs.php-version }}
-          extensions: pdo_mysql, mysqli
-          coverage: xdebug
+          extensions: ${{ inputs.database == 'mariadb' && 'pdo_mysql, mysqli' || inputs.database == 'postgres' && 'pdo_pgsql' || '' }}
+          coverage: ${{ inputs.codecov-slug != '' && 'xdebug' || 'none' }}
 
       - name: Set up Composer auth
         env:
@@ -116,7 +122,14 @@ jobs:
         run: composer install -q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist
 
       - name: PHPUnit tests
-        run: vendor/phpunit/phpunit/phpunit --configuration phpunit.xml --coverage-clover ./coverage.xml
+        if: ${{ inputs.codecov-slug == '' }}
+        run: vendor/bin/phpunit --configuration phpunit.xml --no-coverage
+
+      - name: PHPUnit tests with coverage
+        if: ${{ inputs.codecov-slug != '' }}
+        env:
+          XDEBUG_MODE: coverage
+        run: vendor/bin/phpunit --configuration phpunit.xml --coverage-clover ./coverage.xml
 
       - name: Upload coverage to Codecov
         if: ${{ inputs.codecov-slug != '' }}

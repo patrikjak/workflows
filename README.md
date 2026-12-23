@@ -87,7 +87,7 @@ jobs:
     uses: patrikjak/workflows/.github/workflows/test.yml@main
     with:
       php-version: '8.4'      # Optional, defaults to 8.4
-      database: 'mariadb'     # Optional; '' (default) runs without a database service
+      database: 'postgres'    # Optional; 'mariadb', 'postgres' or '' (default, no database service)
     secrets:
       composer_auth_token: ${{ secrets.COMPOSER_AUTH_TOKEN }}  # Optional
 ```
@@ -97,16 +97,24 @@ jobs:
 | Input | Required | Default | Description |
 |-------|----------|---------|-------------|
 | `php-version` | No | `8.4` | PHP version to use for testing |
-| `codecov-slug` | No | `''` | `owner/repo` slug; when set, uploads `coverage.xml` to Codecov |
-| `database` | No | `''` | Database service to provision: `''` (none) or `mariadb` |
-| `database-version` | No | `11` | Image tag for the database service (used when `database` is set) |
+| `codecov-slug` | No | `''` | `owner/repo` slug. When set, collects coverage and uploads it to Codecov. Without it tests run without coverage, which is faster |
+| `database` | No | `''` | Database service to provision: `''` (none), `mariadb` or `postgres` |
+| `database-version` | No | `11` (MariaDB), `17` (PostgreSQL) | Image tag for the database service, e.g. `17-alpine` |
+| `database-name` | No | `testing` | Name, user and password of the test database |
+| `database-host` | No | `127.0.0.1` | Host your tests connect to. Any other name is mapped to the database service |
 
-When `database: 'mariadb'` is set, the workflow starts a `mariadb` service container
-(database/user/password all `testing`, exposed on `127.0.0.1:3306`) and exports `DB_HOST` and
-`DB_PORT` to the job environment. Your `phpunit.xml` is responsible for the rest of the `DB_*`
-values (connection, database name, credentials) — set them there to match, e.g. database
-`testing`, username `testing`, password `testing`. `pdo_mysql` and `mysqli` are installed for
-this path.
+With `database` set, the workflow starts the service on its default port (3306 or 5432), installs
+the matching PHP extensions and exports `DB_HOST` and `DB_PORT` to the tests. Set the rest of the
+`DB_*` values (connection, database, username, password) in your `phpunit.xml` to match.
+
+If your `phpunit.xml` forces its own host or database name, pass the same values:
+
+```yaml
+with:
+  database: 'postgres'
+  database-name: 'myapp_test'
+  database-host: 'myapp-test-db'
+```
 
 ### Secrets
 
@@ -162,9 +170,11 @@ jobs:
 
 ### Inputs
 
-| Input | Required | Description |
-|-------|----------|-------------|
-| `images` | Yes | JSON array of image configurations. Each object must have `name` and `dockerfile` fields |
+| Input | Required | Default | Description |
+|-------|----------|---------|-------------|
+| `images` | Yes | - | JSON array of image configurations. Each object must have `name` and `dockerfile` fields |
+| `platforms` | No | `linux/amd64,linux/arm64` | Comma-separated platforms to build |
+| `cache` | No | `true` | Reuse unchanged layers from earlier builds |
 
 ### Secrets
 
@@ -190,9 +200,17 @@ Images are automatically tagged with:
 
 ### Multi-Architecture Support
 
-Images are built for:
-- `linux/amd64`
-- `linux/arm64`
+By default, images are built for `linux/amd64` and `linux/arm64`. The runner is amd64, so arm64 is emulated and slow. If your servers are amd64 only, set `platforms: 'linux/amd64'`.
+
+When you need both, build assets that do not depend on the architecture (e.g., `npm run build`) without emulation:
+
+```dockerfile
+FROM --platform=$BUILDPLATFORM node:24-alpine AS node-builder
+```
+
+### Layer Caching
+
+Layers are cached in the GitHub Actions cache, separately for each image. Base images are still checked for updates on every build, but a cached `RUN apt-get update` or `apk add` is not repeated until something above it changes. Set `cache: false` for a completely fresh build.
 
 ### Prerequisites
 
@@ -408,24 +426,27 @@ See [examples/deploy-laravel-docker-swarm-example.yml](./examples/deploy-laravel
 
 Automated semantic versioning workflows that create git tags and automatically retag Docker images with version numbers.
 
-Available release types:
-- **release-major.yml** - Bump major version (e.g., v1.2.3 → v2.0.0)
-- **release-minor.yml** - Bump minor version (e.g., v1.2.3 → v1.3.0)
-- **release-patch.yml** - Bump patch version (e.g., v1.2.3 → v1.2.4)
-
 ### Usage
 
-GitHub does not allow expressions in `uses`, so create one workflow per release type. For example `.github/workflows/release-patch.yml`:
-
 ```yaml
-name: Release Patch
+name: Release
 on:
   workflow_dispatch:
+    inputs:
+      release_type:
+        description: 'Release type'
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
 
 jobs:
   release:
-    uses: patrikjak/workflows/.github/workflows/release-patch.yml@main
+    uses: patrikjak/workflows/.github/workflows/release-images.yml@main
     with:
+      release_type: ${{ inputs.release_type }}
       images: '[{"name":"myorg/myapp"},{"name":"myorg/myapp-worker"}]'
     permissions:
       contents: write
@@ -435,10 +456,13 @@ jobs:
       registry_password: ${{ secrets.DOCKER_REGISTRY_PASSWORD }}
 ```
 
+`release-major.yml`, `release-minor.yml` and `release-patch.yml` still work. They call `release-images.yml` with a fixed `release_type` and take the same `images` and secrets.
+
 ### Inputs
 
 | Input | Required | Description |
 |-------|----------|-------------|
+| `release_type` | Yes | `major` (v1.2.3 → v2.0.0), `minor` (v1.2.3 → v1.3.0) or `patch` (v1.2.3 → v1.2.4) |
 | `images` | Yes | JSON array of image configurations. Each object must have a `name` field |
 
 ### Secrets
@@ -451,7 +475,7 @@ jobs:
 
 ### What It Does
 
-Each release workflow runs three jobs:
+The workflow runs three jobs:
 
 1. **Prepare** - Calculates the next version from the latest tag (or `v0.0.0`) and checks that every image exists with the tag of the released commit (`sha-<full-commit-sha>`)
 2. **Retag Images** - Adds the version tags to those images in the registry, for all architectures:
@@ -468,6 +492,17 @@ The git tag comes last, so a failed release can simply be run again and gets the
 - Docker images must already be built and pushed with SHA tags before running the release workflow
 - Images should be tagged in format: `sha-<full-commit-sha>`
 - The build-and-push workflow automatically creates these SHA tags
+
+### Outputs
+
+| Output | Description |
+|--------|-------------|
+| `version` | New version tag (e.g., `v1.2.3`) |
+| `previous_version` | Previous version tag |
+
+### Example
+
+See [examples/release-images-example.yml](./examples/release-images-example.yml)
 
 ### Version Tag Format
 
