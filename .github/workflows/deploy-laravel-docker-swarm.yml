@@ -63,6 +63,9 @@ on:
         required: true
       vps_user:
         required: true
+      vps_known_hosts:
+        required: false
+        description: 'known_hosts entry of the VPS, used to verify its identity. Without it any server is trusted'
       registry_url:
         required: false
         description: 'Docker registry URL for login (required when pulling from private registries)'
@@ -73,27 +76,53 @@ on:
         required: false
         description: 'Docker registry password'
 
+permissions: {}
+
+# Deploys of the same stack wait for each other. A running deploy is never cancelled.
+concurrency:
+  group: deploy-docker-swarm-${{ inputs.stack_name }}
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Setup SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.vps_ssh_key }}
+          VPS_HOST: ${{ secrets.vps_host }}
+          VPS_USER: ${{ secrets.vps_user }}
+          VPS_KNOWN_HOSTS: ${{ secrets.vps_known_hosts }}
         run: |
+          umask 077
           mkdir -p ~/.ssh
-          echo "${{ secrets.vps_ssh_key }}" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -H ${{ secrets.vps_host }} >> ~/.ssh/known_hosts
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+
+          if [ -n "$VPS_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning::vps_known_hosts is not set, so the server's identity is not verified. See the README for how to set it."
+            ssh-keyscan -H "$VPS_HOST" > ~/.ssh/known_hosts
+          fi
+
+          cat > ~/.ssh/config << EOF
+          Host vps
+            HostName $VPS_HOST
+            User $VPS_USER
+            IdentityFile ~/.ssh/id_ed25519
+            IdentitiesOnly yes
+            BatchMode yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 30
+          EOF
 
       - name: Run pre-deployment script
         if: inputs.pre_deployment_script != ''
-        run: |
-          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
-          ${{ inputs.pre_deployment_script }}
-          EOF
+        env:
+          PRE_DEPLOYMENT_SCRIPT: ${{ inputs.pre_deployment_script }}
+        run: printf '%s\n' "$PRE_DEPLOYMENT_SCRIPT" | ssh vps bash -l -s
 
       - name: Login to Docker Registry
         if: inputs.images_to_pull != ''
@@ -108,20 +137,22 @@ jobs:
           fi
 
           LOGIN_COMMAND=$(printf 'docker login %q -u %q --password-stdin' "$REGISTRY_URL" "$REGISTRY_USERNAME")
-          printf '%s' "$REGISTRY_PASSWORD" | ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} "$LOGIN_COMMAND"
+          printf '%s' "$REGISTRY_PASSWORD" | ssh vps "$LOGIN_COMMAND"
 
       - name: Pull Docker images
         if: inputs.images_to_pull != ''
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          IMAGES_TO_PULL: ${{ inputs.images_to_pull }}
         run: |
-          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+          ssh vps "$(printf '%q ' env "IMAGE_TAG=$IMAGE_TAG" "IMAGES_TO_PULL=$IMAGES_TO_PULL" bash -l -s)" << 'EOF'
             set -e
-            IMAGE_TAG="${{ inputs.image_tag }}"
-            export IMAGE_TAG="${IMAGE_TAG:-latest}"
+            IMAGE_TAG="${IMAGE_TAG:-latest}"
 
             echo "Pulling Docker images with tag: ${IMAGE_TAG}"
-            IFS=',' read -ra IMAGES <<< "${{ inputs.images_to_pull }}"
+            IFS=',' read -ra IMAGES <<< "$IMAGES_TO_PULL"
             for image in "${IMAGES[@]}"; do
-              image_with_tag=$(echo "$image" | sed "s/\${IMAGE_TAG}/${IMAGE_TAG}/g")
+              image_with_tag="${image//'${IMAGE_TAG}'/$IMAGE_TAG}"
               PULLED=false
               for attempt in 1 2 3; do
                 echo "Pulling: $image_with_tag (attempt $attempt/3)"
@@ -144,18 +175,26 @@ jobs:
           EOF
 
       - name: Deploy to Docker Swarm
+        # The DEPLOY_ prefix keeps these from being overridden by the .env loaded below.
+        env:
+          DEPLOY_IMAGE_TAG: ${{ inputs.image_tag }}
+          DEPLOY_PATH: ${{ inputs.deployment_path }}
+          DEPLOY_DIRECTORY: ${{ inputs.service_directory }}
+          DEPLOY_COMPOSE_FILE: ${{ inputs.docker_compose_file }}
+          DEPLOY_STACK: ${{ inputs.stack_name }}
+          DEPLOY_PULL_COMPOSE: ${{ inputs.pull_compose }}
         run: |
-          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+          ssh vps "$(printf '%q ' env "DEPLOY_IMAGE_TAG=$DEPLOY_IMAGE_TAG" "DEPLOY_PATH=$DEPLOY_PATH" "DEPLOY_DIRECTORY=$DEPLOY_DIRECTORY" "DEPLOY_COMPOSE_FILE=$DEPLOY_COMPOSE_FILE" "DEPLOY_STACK=$DEPLOY_STACK" "DEPLOY_PULL_COMPOSE=$DEPLOY_PULL_COMPOSE" bash -l -s)" << 'EOF'
             set -e
 
-            cd ${{ inputs.deployment_path }}
+            cd "${DEPLOY_PATH/#\~/$HOME}"
 
-            if [ "${{ inputs.pull_compose }}" = "true" ]; then
+            if [ "$DEPLOY_PULL_COMPOSE" = "true" ]; then
               echo "Pulling latest compose files..."
               git pull origin main
             fi
 
-            cd ${{ inputs.service_directory }}
+            cd "$DEPLOY_DIRECTORY"
 
             # Parsed line by line, not sourced: values may contain spaces, $ or quotes.
             if [ -f .env ]; then
@@ -174,20 +213,21 @@ jobs:
             fi
 
             # An explicit image_tag wins over .env; without one, .env may pin the tag.
-            REQUESTED_TAG="${{ inputs.image_tag }}"
-            export IMAGE_TAG="${REQUESTED_TAG:-${IMAGE_TAG:-latest}}"
+            export IMAGE_TAG="${DEPLOY_IMAGE_TAG:-${IMAGE_TAG:-latest}}"
 
-            docker stack deploy -c ${{ inputs.docker_compose_file }} ${{ inputs.stack_name }}
+            docker stack deploy -c "$DEPLOY_COMPOSE_FILE" "$DEPLOY_STACK"
             echo "Stack deployed successfully with image tag: ${IMAGE_TAG}"
           EOF
 
       - name: Wait for database to be healthy
+        env:
+          DATABASE_SERVICE: ${{ inputs.database_service_filter }}
         run: |
-          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+          ssh vps "$(printf '%q ' env "DATABASE_SERVICE=$DATABASE_SERVICE" bash -l -s)" << 'EOF'
             echo "Waiting for database to be healthy..."
             DB_READY=false
             for i in {1..30}; do
-              if docker service ps ${{ inputs.database_service_filter }} --filter "desired-state=running" --format "{{.CurrentState}}" | grep -q "Running"; then
+              if docker service ps "$DATABASE_SERVICE" --filter "desired-state=running" --format "{{.CurrentState}}" | grep -q "Running"; then
                 echo "Database is running"
                 sleep 5
                 DB_READY=true
@@ -198,17 +238,18 @@ jobs:
             done
 
             if [ "$DB_READY" = false ]; then
-              echo "Error: Database service '${{ inputs.database_service_filter }}' did not become healthy within 60 seconds"
-              docker service ps ${{ inputs.database_service_filter }} --format "{{.Name}}\t{{.CurrentState}}\t{{.Error}}"
+              echo "Error: Database service '$DATABASE_SERVICE' did not become healthy within 60 seconds"
+              docker service ps "$DATABASE_SERVICE" --format "{{.Name}}\t{{.CurrentState}}\t{{.Error}}"
               exit 1
             fi
           EOF
 
       - name: Run Laravel migrations
+        env:
+          FILTER: ${{ inputs.migration_container_filter }}
         run: |
-          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+          ssh vps "$(printf '%q ' env "FILTER=$FILTER" bash -l -s)" << 'EOF'
             set -e
-            FILTER="${{ inputs.migration_container_filter }}"
 
             # During a start-first update the old container is still running, so only accept
             # a container whose task runs the image the service was just updated to.
@@ -261,12 +302,13 @@ jobs:
           EOF
 
       - name: Verify deployment
+        env:
+          STACK: ${{ inputs.stack_name }}
+          FILTER: ${{ inputs.verify_service_filter }}
+          TIMEOUT: ${{ inputs.verify_timeout }}
         run: |
-          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
+          ssh vps "$(printf '%q ' env "STACK=$STACK" "FILTER=$FILTER" "TIMEOUT=$TIMEOUT" bash -l -s)" << 'EOF'
             set -e
-            STACK="${{ inputs.stack_name }}"
-            FILTER="${{ inputs.verify_service_filter }}"
-            TIMEOUT="${{ inputs.verify_timeout }}"
             FORMAT='{{.Name}}|{{.Mode}}|{{.Replicas}}'
 
             list_services() {

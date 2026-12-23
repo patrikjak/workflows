@@ -31,12 +31,13 @@ jobs:
   move-major-tag:
     needs: release
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     name: Move major version tag
     permissions:
       contents: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Point the major tag to this release
         env:

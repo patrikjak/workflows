@@ -11,13 +11,17 @@ on:
       composer_auth_token:
         required: false
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     name: Code Linting
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: shivammathur/setup-php@v2
         with:
@@ -26,9 +30,11 @@ jobs:
           coverage: xdebug
 
       - name: Set up Composer auth
+        env:
+          COMPOSER_AUTH_TOKEN: ${{ secrets.composer_auth_token }}
         run: |
-          if [ -n "${{ secrets.composer_auth_token }}" ]; then
-            composer config --global --auth github-oauth.github.com ${{ secrets.composer_auth_token }}
+          if [ -n "$COMPOSER_AUTH_TOKEN" ]; then
+            composer config --global --auth github-oauth.github.com "$COMPOSER_AUTH_TOKEN"
           fi
 
       - name: Install dependencies
