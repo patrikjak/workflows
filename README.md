@@ -247,6 +247,7 @@ jobs:
       vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
       vps_host: ${{ secrets.VPS_HOST }}
       vps_user: ${{ secrets.VPS_USER }}
+      vps_known_hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
 ```
 
 ### With Pre-Deployment Script
@@ -265,6 +266,7 @@ jobs:
       vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
       vps_host: ${{ secrets.VPS_HOST }}
       vps_user: ${{ secrets.VPS_USER }}
+      vps_known_hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
 ```
 
 `secrets` cannot be used in `pre_deployment_script`: GitHub does not allow the `secrets` context in `with`.
@@ -291,9 +293,20 @@ jobs:
 | `vps_ssh_key` | Yes | SSH private key for VPS authentication (ED25519 format recommended) |
 | `vps_host` | Yes | VPS hostname or IP address |
 | `vps_user` | Yes | SSH username for VPS connection |
+| `vps_known_hosts` | No, but recommended | `known_hosts` entry of the VPS, see [Verifying the VPS identity](#verifying-the-vps-identity) |
 | `registry_url` | No | Registry to log in to on the VPS, needed when `images_to_pull` uses a private registry |
 | `registry_username` | No | Registry username |
 | `registry_password` | No | Registry password or token |
+
+### Verifying the VPS Identity
+
+Without `vps_known_hosts`, the deploy trusts whatever server answers at `vps_host` and prints a warning. To verify the server instead, get its host key from a computer that already connects to it safely:
+
+```bash
+ssh-keygen -F your-vps-host
+```
+
+Save the key line (without the `#` comment) as a secret, for example `VPS_KNOWN_HOSTS`, and pass it as `vps_known_hosts`. The host in that line must match `vps_host`. If the server's key changes, deploys fail until you update the secret.
 
 ### Example
 
@@ -325,6 +338,7 @@ jobs:
       vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
       vps_host: ${{ secrets.VPS_HOST }}
       vps_user: ${{ secrets.VPS_USER }}
+      vps_known_hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
 ```
 
 ### Inputs
@@ -351,22 +365,24 @@ jobs:
 | `vps_ssh_key` | Yes | SSH private key for VPS authentication (ED25519 format recommended) |
 | `vps_host` | Yes | VPS hostname or IP address |
 | `vps_user` | Yes | SSH username for VPS connection |
+| `vps_known_hosts` | No, but recommended | `known_hosts` entry of the VPS, see [Verifying the VPS identity](#verifying-the-vps-identity) |
 | `registry_url` | No | Registry to log in to on the VPS, needed when `images_to_pull` uses a private registry |
 | `registry_username` | No | Registry username |
 | `registry_password` | No | Registry password or token |
+
+Deploys of the same stack run one at a time. GitHub keeps only the newest waiting deploy and cancels older waiting ones.
 
 ### Deployment Process
 
 The workflow performs the following steps:
 
-1. **Checkout** - Checks out the repository
-2. **Setup SSH** - Configures SSH authentication with the VPS
-3. **Pre-deployment Script** (optional) - Runs custom bash commands before deployment
-4. **Pull Images** (optional) - Logs in to the registry and pulls `images_to_pull`
-5. **Deploy** - Deploys the stack to Docker Swarm, after a `git pull` when `pull_compose` is set
-6. **Wait for Database** - Waits for the database service to be running
-7. **Run Laravel Migrations** - Runs `migrate --force` in a container with the newly deployed image. A failed migration fails the job
-8. **Verify** - Waits until all services are updated and running. Fails when an update is paused, rolled back or does not finish within `verify_timeout`
+1. **Setup SSH** - Configures SSH authentication with the VPS
+2. **Pre-deployment Script** (optional) - Runs custom bash commands before deployment
+3. **Pull Images** (optional) - Logs in to the registry and pulls `images_to_pull`
+4. **Deploy** - Deploys the stack to Docker Swarm, after a `git pull` when `pull_compose` is set
+5. **Wait for Database** - Waits for the database service to be running
+6. **Run Laravel Migrations** - Runs `migrate --force` in a container with the newly deployed image. A failed migration fails the job
+7. **Verify** - Waits until all services are updated and running. Fails when an update is paused, rolled back or does not finish within `verify_timeout`
 
 One-shot services that exit on purpose never count as running. Deploy them as Swarm jobs (`mode: replicated-job`), or leave them out with `verify_service_filter`.
 

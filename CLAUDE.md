@@ -65,18 +65,21 @@ Callers pass `images` with trailing commas, which `fromJSON()` accepts and `jq` 
    - Deploys non-Laravel applications to Docker Swarm (Caddy, Registry, etc.)
    - Simpler workflow without Laravel-specific features
    - Supports pre-deployment scripts for custom setup
-   - Deployment process: checkout → SSH setup → pre-deployment script → registry login → pull images → deploy to swarm → verify
+   - Deployment process: SSH setup → pre-deployment script → registry login → pull images → deploy to swarm → verify
 
 2. **deploy-laravel-docker-swarm.yml** (Laravel-specific):
    - Deploys Laravel applications with automatic migrations
    - Requires migration_container_filter and database_service_filter (not optional)
    - Always waits for database to be healthy before running migrations (fails with exit 1 on timeout)
-   - Deployment process: checkout → SSH setup → pre-deployment script → registry login → pull images → deploy to swarm → wait for DB → run migrations → verify
+   - Deployment process: SSH setup → pre-deployment script → registry login → pull images → deploy to swarm → wait for DB → run migrations → verify
    - Migrations always run with `--force` flag for production
    - Migrations run only in a container with the newly deployed image, because `start-first` updates keep the old one running
 
 Both workflows:
-- Use SSH authentication with ED25519 keys
+- Use SSH authentication with ED25519 keys, through the `vps` host alias written by the Setup SSH step
+- Verify the server with the optional `vps_known_hosts` secret (warning without it)
+- Run one deploy per stack at a time (`concurrency`)
+- Pass values to remote scripts with `ssh vps "$(printf '%q ' env "KEY=$KEY" bash -l -s)" << 'EOF'`
 - Configurable deployment path (defaults to `/opt/infrastructure`)
 - Support deploying specific Docker image versions via `image_tag` input
   - Overrides `IMAGE_TAG` from the service's `.env`. Defaults to that value, then to `latest`
@@ -117,6 +120,8 @@ New reusable workflows should:
 - Use `on: workflow_call:` as the trigger
 - Define all inputs with types and defaults
 - Use secrets for sensitive data (never expose in inputs)
+- Never write `${{ }}` inside `run`. Pass values through `env` and quote them, so they cannot break or inject into the script
+- Set minimal `permissions` and a `timeout-minutes` for every job
 - Include clear step names for debugging
 - Follow the naming convention: use descriptive, lowercase names with hyphens
 

@@ -1,0 +1,5 @@
+paths:
+  .github/workflows/deploy-*.yml:
+    ignore:
+      # Values are quoted with printf %q and meant to expand before they are sent over SSH.
+      - 'SC2029'

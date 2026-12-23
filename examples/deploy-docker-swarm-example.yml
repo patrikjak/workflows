@@ -23,6 +23,7 @@ jobs:
       vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
       vps_host: ${{ secrets.VPS_HOST }}
       vps_user: ${{ secrets.VPS_USER }}
+      vps_known_hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
 
   # Example 2: Deployment with pre-deployment script
   deploy-with-setup:
@@ -43,6 +44,7 @@ jobs:
       vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
       vps_host: ${{ secrets.VPS_HOST }}
       vps_user: ${{ secrets.VPS_USER }}
+      vps_known_hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
 
   # Example 3: Custom deployment path and compose file
   deploy-custom:
@@ -56,6 +58,7 @@ jobs:
       vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
       vps_host: ${{ secrets.VPS_HOST }}
       vps_user: ${{ secrets.VPS_USER }}
+      vps_known_hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
 
   # Example 4: Deploy specific Docker image version from private registry
   deploy-version:
@@ -69,6 +72,7 @@ jobs:
       vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
       vps_host: ${{ secrets.VPS_HOST }}
       vps_user: ${{ secrets.VPS_USER }}
+      vps_known_hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
       registry_url: registry.example.com  # Required for private registry pull
       registry_username: ${{ secrets.REGISTRY_USERNAME }}
       registry_password: ${{ secrets.REGISTRY_PASSWORD }}
@@ -85,6 +89,7 @@ jobs:
       vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
       vps_host: ${{ secrets.VPS_HOST }}
       vps_user: ${{ secrets.VPS_USER }}
+      vps_known_hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
       registry_url: registry.example.com  # Required for private registry pull
       registry_username: ${{ secrets.REGISTRY_USERNAME }}
       registry_password: ${{ secrets.REGISTRY_PASSWORD }}
@@ -101,3 +106,4 @@ jobs:
       vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
       vps_host: ${{ secrets.VPS_HOST }}
       vps_user: ${{ secrets.VPS_USER }}
+      vps_known_hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
