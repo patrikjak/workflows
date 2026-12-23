@@ -8,6 +8,16 @@ on:
         type: string
         description: 'JSON array of image configurations'
         # Format: [{"name":"quiziq/quiz","dockerfile":"./.docker/Dockerfile.api"},{"name":"quiziq/quiz-consumer","dockerfile":"./.docker/Dockerfile.consumer"}]
+      platforms:
+        required: false
+        type: string
+        default: 'linux/amd64,linux/arm64'
+        description: 'Comma-separated platforms to build. Building only linux/amd64 avoids slow emulation'
+      cache:
+        required: false
+        type: boolean
+        default: true
+        description: 'Reuse unchanged layers from earlier builds (GitHub Actions cache)'
     secrets:
       registry_url:
         required: true
@@ -35,6 +45,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up QEMU
+        if: ${{ inputs.platforms != 'linux/amd64' }}
         uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx
@@ -66,7 +77,9 @@ jobs:
           context: .
           file: ${{ matrix.image.dockerfile }}
           push: true
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ inputs.platforms }}
+          cache-from: ${{ inputs.cache && format('type=gha,scope={0}', matrix.image.name) || '' }}
+          cache-to: ${{ inputs.cache && format('type=gha,mode=max,ignore-error=true,scope={0}', matrix.image.name) || '' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           secrets: ${{ secrets.composer_auth_token && format('COMPOSER_AUTH_TOKEN={0}', secrets.composer_auth_token) || '' }}

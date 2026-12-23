@@ -26,8 +26,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ inputs.php-version }}
-          tools: phpcs, phpstan
-          coverage: xdebug
+          coverage: none
 
       - name: Set up Composer auth
         env:

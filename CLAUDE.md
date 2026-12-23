@@ -22,9 +22,9 @@ The repository contains the following reusable workflows in `.github/workflows/`
 5. **deploy-laravel-docker-swarm.yml** - Deploy Laravel applications to Docker Swarm via SSH with migrations
 
 **Release Workflows:**
-6. **release-major.yml** - Creates major version tag and retags Docker images
-7. **release-minor.yml** - Creates minor version tag and retags Docker images
-8. **release-patch.yml** - Creates patch version tag and retags Docker images
+6. **release-images.yml** - Creates a version tag (`release_type`: major, minor, patch) and retags Docker images
+7. **release-major.yml**, **release-minor.yml**, **release-patch.yml** - Thin wrappers around release-images.yml, kept for existing callers
+8. **release-package.yml** - Creates a version tag and GitHub release for packages without images
 9. **retag-images.yml** - Low-level workflow for retagging existing Docker images
 
 All other workflows are **reusable workflows** that use `workflow_call` as their trigger, not standalone workflows.
@@ -38,9 +38,11 @@ All other workflows are **reusable workflows** that use `workflow_call` as their
 - Full Git SHA (e.g., `sha-abc123...`)
 - `latest` (only on default branch)
 
-**Multi-Architecture Support**: All Docker images are built for `linux/amd64` and `linux/arm64` platforms using QEMU and Docker Buildx.
+**Multi-Architecture Support**: Docker images are built for `linux/amd64` and `linux/arm64` by default (`platforms` input) using QEMU and Docker Buildx. Layers are cached per image in the GitHub Actions cache (`cache` input).
 
-**Release Workflow Pattern**: The release workflows follow a three-job pattern:
+**Test Database**: test.yml has one job with a MariaDB and a PostgreSQL service. The service that is not needed gets an empty image, which GitHub does not start. `DB_HOST`/`DB_PORT` are only exported when `database` is set, because an empty value would override the caller's `phpunit.xml`. Coverage is only collected with `codecov-slug`.
+
+**Release Workflow Pattern**: release-images.yml follows a three-job pattern:
 1. **prepare job** - Calculates the next version (v1.2.3) and checks that all images exist for the commit
 2. **retag-images job** - Calls retag-images.yml to add version tags to the existing SHA-tagged images
 3. **create-tag job** - Creates and pushes the git tag. Must stay last, so a failed release leaves no tag behind
@@ -57,7 +59,7 @@ Callers pass `images` with trailing commas, which `fromJSON()` accepts and `jq` 
 - Takes the version from the `version` input
 - Copies manifests in the registry with `docker buildx imagetools create`. Do not use docker pull + push, it drops all architectures but the runner's
 - Creates four version tags: full version (1.2.3), major (1), minor (1.2), and latest-stable
-- All three release workflows pass the same inputs/secrets to retag-images.yml
+- Is called by release-images.yml
 
 **Docker Swarm Deployment**: Two workflows for different use cases:
 
@@ -154,7 +156,7 @@ All PHP workflows default to version `8.4`. This should be updated as new PHP ve
 ## Important Notes
 
 - Workflows expect specific files in consuming repositories (e.g., `ruleset.xml`, `phpstan.neon`, `phpunit.xml`)
-- The lint workflow installs both PHPCodeSniffer and PHPStan as tools AND via composer
+- The lint and test workflows run the tools from the project's `vendor/bin`
 - Composer install uses flags: `-q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist`
 - Docker builds always use the repository root as context (`.`), only the Dockerfile path varies
 

@@ -28,6 +28,10 @@ jobs:
             "dockerfile": "./docker/Dockerfile.worker"
           }
         ]
+      # Optional: build only what your servers need, arm64 is emulated and slow
+      # platforms: 'linux/amd64'
+      # Optional: build without cached layers
+      # cache: false
     secrets:
       # Required: Docker registry credentials
       registry_url: ${{ secrets.DOCKER_REGISTRY_URL }}
@@ -50,4 +54,4 @@ jobs:
 # - "latest" (only for default branch)
 
 # Platforms:
-# Images are built for both linux/amd64 and linux/arm64
+# Images are built for both linux/amd64 and linux/arm64 unless platforms is set

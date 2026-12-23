@@ -1,0 +1,33 @@
+# Example: Using the Release Images workflow
+# Place this file in your repository at: .github/workflows/release.yml
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: 'Release type'
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+jobs:
+  release:
+    uses: patrikjak/workflows/.github/workflows/release-images.yml@main
+    with:
+      release_type: ${{ inputs.release_type }}
+      images: '[{"name":"myorg/myapp"},{"name":"myorg/myapp-worker"}]'
+    permissions:
+      contents: write
+    secrets:
+      registry_url: ${{ secrets.DOCKER_REGISTRY_URL }}
+      registry_username: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
+      registry_password: ${{ secrets.DOCKER_REGISTRY_PASSWORD }}
+
+# Prerequisites:
+# - The released commit must already be built with the build-and-push workflow,
+#   so its images exist with the tag sha-<full-commit-sha>
