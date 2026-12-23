@@ -11,7 +11,7 @@ on:
 
 jobs:
   test:
-    uses: patrikjakab/workflows/.github/workflows/test.yml@main
+    uses: patrikjak/workflows/.github/workflows/test.yml@main
     with:
       # Optional: Specify PHP version (defaults to 8.4)
       php-version: '8.4'

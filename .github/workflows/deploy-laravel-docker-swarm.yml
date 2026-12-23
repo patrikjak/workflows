@@ -36,12 +36,17 @@ on:
       verify_service_filter:
         required: false
         type: string
-        description: 'Service filter for deployment verification (defaults to stack_name)'
+        description: 'Service name filter for deployment verification (defaults to all services in the stack)'
+      verify_timeout:
+        required: false
+        type: number
+        default: 300
+        description: 'Seconds to wait for all verified services to be up to date and running'
       image_tag:
         required: false
         type: string
-        default: 'latest'
-        description: 'Docker image tag to deploy (e.g., latest, v1.2.3, sha-abc123). Defaults to latest'
+        default: ''
+        description: 'Docker image tag to deploy (e.g., latest, 1.2.3, sha-abc123). Overrides IMAGE_TAG from .env. Defaults to IMAGE_TAG from .env, then latest'
       images_to_pull:
         required: false
         type: string
@@ -97,21 +102,21 @@ jobs:
           REGISTRY_USERNAME: ${{ secrets.registry_username }}
           REGISTRY_PASSWORD: ${{ secrets.registry_password }}
         run: |
-          ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << EOF
-            if [ -n "$REGISTRY_URL" ] && [ -n "$REGISTRY_USERNAME" ] && [ -n "$REGISTRY_PASSWORD" ]; then
-              echo "$REGISTRY_PASSWORD" | docker login $REGISTRY_URL -u $REGISTRY_USERNAME --password-stdin
-              echo "Logged in to $REGISTRY_URL"
-            else
-              echo "Registry credentials not provided, skipping login (assuming public images)"
-            fi
-          EOF
+          if [ -z "$REGISTRY_URL" ] || [ -z "$REGISTRY_USERNAME" ] || [ -z "$REGISTRY_PASSWORD" ]; then
+            echo "Registry credentials not provided, skipping login (assuming public images)"
+            exit 0
+          fi
+
+          LOGIN_COMMAND=$(printf 'docker login %q -u %q --password-stdin' "$REGISTRY_URL" "$REGISTRY_USERNAME")
+          printf '%s' "$REGISTRY_PASSWORD" | ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} "$LOGIN_COMMAND"
 
       - name: Pull Docker images
         if: inputs.images_to_pull != ''
         run: |
           ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
             set -e
-            export IMAGE_TAG="${{ inputs.image_tag }}"
+            IMAGE_TAG="${{ inputs.image_tag }}"
+            export IMAGE_TAG="${IMAGE_TAG:-latest}"
 
             echo "Pulling Docker images with tag: ${IMAGE_TAG}"
             IFS=',' read -ra IMAGES <<< "${{ inputs.images_to_pull }}"
@@ -152,11 +157,25 @@ jobs:
 
             cd ${{ inputs.service_directory }}
 
-            export IMAGE_TAG="${{ inputs.image_tag }}"
-
+            # Parsed line by line, not sourced: values may contain spaces, $ or quotes.
             if [ -f .env ]; then
-              export $(cat .env | grep -v '^#' | xargs)
+              while IFS= read -r line || [ -n "$line" ]; do
+                line="${line%$'\r'}"
+                if [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+                  key="${BASH_REMATCH[2]}"
+                  value="${BASH_REMATCH[3]}"
+                  value="${value%"${value##*[![:space:]]}"}"
+                  if [[ "$value" =~ ^\"(.*)\"$ || "$value" =~ ^\'(.*)\'$ ]]; then
+                    value="${BASH_REMATCH[1]}"
+                  fi
+                  export "$key=$value"
+                fi
+              done < .env
             fi
+
+            # An explicit image_tag wins over .env; without one, .env may pin the tag.
+            REQUESTED_TAG="${{ inputs.image_tag }}"
+            export IMAGE_TAG="${REQUESTED_TAG:-${IMAGE_TAG:-latest}}"
 
             docker stack deploy -c ${{ inputs.docker_compose_file }} ${{ inputs.stack_name }}
             echo "Stack deployed successfully with image tag: ${IMAGE_TAG}"
@@ -188,38 +207,124 @@ jobs:
       - name: Run Laravel migrations
         run: |
           ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
-            echo "Waiting for web service to be ready..."
-            sleep 10
+            set -e
+            FILTER="${{ inputs.migration_container_filter }}"
 
-            echo "Running database migrations..."
-            CONTAINER_ID=$(docker ps -q -f name=${{ inputs.migration_container_filter }})
-            if [ -n "$CONTAINER_ID" ]; then
-              docker exec $CONTAINER_ID php artisan migrate --force
-              echo "Migrations completed successfully"
-            else
-              echo "Error: Could not find running container with filter: ${{ inputs.migration_container_filter }}"
+            # During a start-first update the old container is still running, so only accept
+            # a container whose task runs the image the service was just updated to.
+            find_container() {
+              local id task service state
+              for id in $(docker ps -q --filter "name=$FILTER" --filter "status=running"); do
+                task=$(docker inspect "$id" --format '{{index .Config.Labels "com.docker.swarm.task.id"}}')
+                service=$(docker inspect "$id" --format '{{index .Config.Labels "com.docker.swarm.service.name"}}')
+                if [ -z "$task" ] || [ -z "$service" ]; then
+                  continue
+                fi
+
+                state=$(docker service inspect "$service" --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}') || continue
+                case "$state" in
+                  paused|rollback_*)
+                    echo "Error: Update of $service failed (state: $state), not running migrations" >&2
+                    return 1
+                    ;;
+                esac
+
+                if [ "$(docker inspect "$task" --format '{{.Spec.ContainerSpec.Image}}')" = "$(docker service inspect "$service" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')" ]; then
+                  echo "$id"
+                  return 0
+                fi
+              done
+            }
+
+            echo "Waiting for a container with the deployed image..."
+            CONTAINER_ID=""
+            PREVIOUS_ID=""
+            for i in {1..24}; do
+              CANDIDATE_ID=$(find_container)
+              if [ -n "$CANDIDATE_ID" ] && [ "$CANDIDATE_ID" = "$PREVIOUS_ID" ]; then
+                CONTAINER_ID="$CANDIDATE_ID"
+                break
+              fi
+              PREVIOUS_ID="$CANDIDATE_ID"
+              echo "Waiting for container... ($i/24)"
+              sleep 5
+            done
+
+            if [ -z "$CONTAINER_ID" ]; then
+              echo "Error: No running container with the deployed image found for filter: $FILTER"
               exit 1
             fi
+
+            echo "Running database migrations in $CONTAINER_ID..."
+            docker exec "$CONTAINER_ID" php artisan migrate --force
+            echo "Migrations completed successfully"
           EOF
 
       - name: Verify deployment
         run: |
           ssh -o StrictHostKeyChecking=no ${{ secrets.vps_user }}@${{ secrets.vps_host }} << 'EOF'
             set -e
+            STACK="${{ inputs.stack_name }}"
             FILTER="${{ inputs.verify_service_filter }}"
-            if [ -z "$FILTER" ]; then
-              FILTER="${{ inputs.stack_name }}"
-            fi
+            TIMEOUT="${{ inputs.verify_timeout }}"
+            FORMAT='{{.Name}}|{{.Mode}}|{{.Replicas}}'
 
-            echo "Verifying deployment..."
-            SERVICES=$(docker service ls | grep "$FILTER")
-            if [ -z "$SERVICES" ]; then
-              echo "Error: No services found matching filter '$FILTER'"
-              exit 1
-            fi
-            echo "$SERVICES"
+            list_services() {
+              if [ -n "$FILTER" ]; then
+                docker service ls --format "$FORMAT" | grep -- "$FILTER" || true
+              else
+                docker service ls --filter "label=com.docker.stack.namespace=$STACK" --format "$FORMAT"
+              fi
+            }
 
-            echo ""
-            echo "Running tasks for matched services:"
-            docker service ps $(echo "$SERVICES" | awk '{print $2}') --filter "desired-state=running" --format "{{.Name}}\t{{.CurrentState}}\t{{.Image}}"
+            echo "Waiting up to ${TIMEOUT}s for the rollout to finish..."
+            DEADLINE=$((SECONDS + TIMEOUT))
+            STABLE_CHECKS=0
+
+            # Several good checks in a row are required, so a crash loop does not pass between restarts.
+            while [ "$STABLE_CHECKS" -lt 3 ]; do
+              SERVICES=$(list_services)
+              if [ -z "$SERVICES" ]; then
+                echo "Error: No services found for '${FILTER:-$STACK}'"
+                exit 1
+              fi
+
+              PENDING=""
+              while IFS='|' read -r name mode replicas; do
+                case "$mode" in *job*) continue ;; esac
+
+                state=$(docker service inspect "$name" --format '{{if .UpdateStatus}}{{.UpdateStatus.State}}{{end}}')
+                case "$state" in
+                  paused|rollback_*)
+                    echo "Error: Update of $name failed (state: $state)"
+                    docker service ps "$name" --no-trunc --format "{{.Name}}\t{{.CurrentState}}\t{{.Image}}\t{{.Error}}"
+                    exit 1
+                    ;;
+                esac
+
+                count="${replicas%% *}"
+                if [ "$state" = "updating" ] || [ "${count%%/*}" != "${count##*/}" ]; then
+                  PENDING="$PENDING $name($count${state:+, $state})"
+                fi
+              done <<< "$SERVICES"
+
+              if [ -z "$PENDING" ]; then
+                STABLE_CHECKS=$((STABLE_CHECKS + 1))
+              else
+                STABLE_CHECKS=0
+                echo "Not ready yet:$PENDING"
+              fi
+
+              if [ "$STABLE_CHECKS" -lt 3 ]; then
+                if [ "$SECONDS" -ge "$DEADLINE" ]; then
+                  echo "Error: Rollout did not finish within ${TIMEOUT}s"
+                  echo "$SERVICES" | cut -d'|' -f1 | xargs docker service ps --no-trunc --format "{{.Name}}\t{{.CurrentState}}\t{{.Image}}\t{{.Error}}"
+                  exit 1
+                fi
+                sleep 5
+              fi
+            done
+
+            echo "Deployment verified. Running tasks:"
+            echo "$SERVICES" | cut -d'|' -f1 | xargs docker service ps --filter "desired-state=running" --format "{{.Name}}\t{{.CurrentState}}\t{{.Image}}"
           EOF

@@ -48,7 +48,7 @@ jobs:
       stack_name: 'my-app'
       migration_container_filter: 'my-app_web'
       database_service_filter: 'my-app_db'
-      image_tag: 'v2.1.0'  # Deploy specific image tag
+      image_tag: '2.1.0'  # Deploy specific image tag
       images_to_pull: 'registry.example.com/my-app:${IMAGE_TAG}'  # Force pull image
     secrets:
       vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
@@ -84,7 +84,7 @@ jobs:
       stack_name: 'my-app'
       migration_container_filter: 'my-app_web'
       database_service_filter: 'my-app_db'
-      image_tag: 'v2.1.0'
+      image_tag: '2.1.0'
       images_to_pull: 'registry.example.com/my-app:${IMAGE_TAG},registry.example.com/worker:${IMAGE_TAG}'  # Pull all images before deploy
     secrets:
       vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}

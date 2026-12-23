@@ -35,9 +35,8 @@ jobs:
         # Create auth directory
         mkdir -p /opt/infrastructure/registry/auth
 
-        # Create htpasswd file from secret
-        echo '${{ secrets.REGISTRY_HTPASSWD }}' | base64 -d > /opt/infrastructure/registry/auth/htpasswd
-        chmod 600 /opt/infrastructure/registry/auth/htpasswd
+        # Secrets cannot be used here: GitHub does not allow the secrets context in `with`
+        docker network inspect web > /dev/null 2>&1 || docker network create --driver overlay web
 
         # Any other setup commands...
     secrets:
@@ -64,7 +63,7 @@ jobs:
     with:
       service_directory: 'my-app'
       stack_name: 'my-app'
-      image_tag: 'v1.2.3'  # Deploy specific image tag (or sha-abc123, latest, etc.)
+      image_tag: '1.2.3'  # Deploy specific image tag (or sha-abc123, latest, etc.)
       images_to_pull: 'registry.example.com/my-app:${IMAGE_TAG}'  # Force pull image before deploy
     secrets:
       vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
