@@ -1,0 +1,48 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: 'Release type'
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+concurrency:
+  group: release
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/release-package.yml
+    with:
+      release_type: ${{ inputs.release_type }}
+    permissions:
+      contents: write
+
+  # Lets projects follow a major version with `@v1` and get its fixes automatically.
+  move-major-tag:
+    needs: release
+    runs-on: ubuntu-latest
+    name: Move major version tag
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Point the major tag to this release
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          MAJOR_TAG="${VERSION%%.*}"
+          git tag --force "$MAJOR_TAG"
+          git push --force origin "refs/tags/$MAJOR_TAG"
+          echo "- Major tag: $MAJOR_TAG" >> "$GITHUB_STEP_SUMMARY"

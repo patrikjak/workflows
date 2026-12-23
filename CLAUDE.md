@@ -12,6 +12,8 @@ This repository contains reusable GitHub Actions workflows for PHP projects with
 
 The repository contains the following reusable workflows in `.github/workflows/`:
 
+**This repository only** (not reusable): `ci.yml` runs actionlint on workflows and examples, `release.yml` releases this repository and moves the major tag (`v1`).
+
 **Core Workflows:**
 1. **lint.yml** - PHP code linting (PHPCodeSniffer + PHPStan)
 2. **test.yml** - PHPUnit testing
@@ -25,7 +27,7 @@ The repository contains the following reusable workflows in `.github/workflows/`
 8. **release-patch.yml** - Creates patch version tag and retags Docker images
 9. **retag-images.yml** - Low-level workflow for retagging existing Docker images
 
-All workflows are **reusable workflows** that use `workflow_call` as their trigger, not standalone workflows.
+All other workflows are **reusable workflows** that use `workflow_call` as their trigger, not standalone workflows.
 
 ### Key Design Patterns
 
@@ -38,9 +40,12 @@ All workflows are **reusable workflows** that use `workflow_call` as their trigg
 
 **Multi-Architecture Support**: All Docker images are built for `linux/amd64` and `linux/arm64` platforms using QEMU and Docker Buildx.
 
-**Release Workflow Pattern**: The release workflows follow a two-job pattern:
-1. **create-tag job** - Creates and pushes a semantic version git tag (v1.2.3)
-2. **retag-images job** - Calls retag-images.yml to pull existing Docker images by SHA and retag with version numbers
+**Release Workflow Pattern**: The release workflows follow a three-job pattern:
+1. **prepare job** - Calculates the next version (v1.2.3) and checks that all images exist for the commit
+2. **retag-images job** - Calls retag-images.yml to add version tags to the existing SHA-tagged images
+3. **create-tag job** - Creates and pushes the git tag. Must stay last, so a failed release leaves no tag behind
+
+Callers pass `images` with trailing commas, which `fromJSON()` accepts and `jq` does not. Normalize with `toJSON(fromJSON(inputs.images))` before using `jq`.
 
 **Semantic Versioning**: All release workflows use semantic versioning with `v` prefix:
 - Major: Increments first number, resets others (v1.2.3 → v2.0.0)
@@ -49,8 +54,8 @@ All workflows are **reusable workflows** that use `workflow_call` as their trigg
 
 **Image Retagging**: The retag-images.yml workflow:
 - Expects images to already exist with SHA tags (sha-abc123...)
-- Pulls images by current commit SHA
-- Extracts version from GITHUB_REF (must be triggered in tag context)
+- Takes the version from the `version` input
+- Copies manifests in the registry with `docker buildx imagetools create`. Do not use docker pull + push, it drops all architectures but the runner's
 - Creates four version tags: full version (1.2.3), major (1), minor (1.2), and latest-stable
 - All three release workflows pass the same inputs/secrets to retag-images.yml
 
@@ -68,14 +73,15 @@ All workflows are **reusable workflows** that use `workflow_call` as their trigg
    - Always waits for database to be healthy before running migrations (fails with exit 1 on timeout)
    - Deployment process: checkout → SSH setup → pre-deployment script → registry login → pull images → deploy to swarm → wait for DB → run migrations → verify
    - Migrations always run with `--force` flag for production
+   - Migrations run only in a container with the newly deployed image, because `start-first` updates keep the old one running
 
 Both workflows:
 - Use SSH authentication with ED25519 keys
 - Configurable deployment path (defaults to `/opt/infrastructure`)
 - Support deploying specific Docker image versions via `image_tag` input
-  - Defaults to `latest` if not specified
+  - Overrides `IMAGE_TAG` from the service's `.env`. Defaults to that value, then to `latest`
   - Set as IMAGE_TAG environment variable for docker-compose files to reference
-  - Examples: `latest`, `v1.2.3`, `sha-abc123def`
+  - Examples: `latest`, `1.2.3`, `sha-abc123def` (image tags have no `v` prefix)
 - Optional `images_to_pull` input to force pull specific images before deployment
   - Comma-separated list with ${IMAGE_TAG} placeholder support
   - Pull step has retry logic: 3 attempts with exponential backoff (2s, 4s)
@@ -90,11 +96,14 @@ Both workflows:
   - Use when triggered from the infrastructure repo (compose files changed)
   - Leave as default when triggered from the project repo (images changed, compose already up to date)
 - Optional pre-deployment script execution
-- Verification step checks service status and prints running task names, states, and image tags
+- Verification step waits (`verify_timeout`, default 300s) until all services are updated and running, and fails on a paused or rolled back update
+- Start remote scripts with `set -e`, otherwise only the last command decides whether the step passes. `pre_deployment_script` runs as given, so callers add it themselves
 
 ## Common Development Tasks
 
 ### Testing Workflow Changes
+
+Lint first: `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 .github/workflows/*.yml examples/*.yml`
 
 When modifying workflows, test them by:
 
@@ -157,7 +166,7 @@ All PHP workflows default to version `8.4`. This should be updated as new PHP ve
 
 **SHA mismatch between build and retag:**
 - Release workflows should be triggered from the same commit where images were built
-- The retag-images workflow uses `git rev-parse HEAD` to get the current commit SHA
+- The release workflows use `GITHUB_SHA` as the current commit
 - If the workflow runs on a different commit than where images were built, retagging will fail
 - Solution: Ensure release workflow runs on the same commit as the build workflow
 

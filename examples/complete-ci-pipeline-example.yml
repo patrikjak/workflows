@@ -13,7 +13,7 @@ on:
 jobs:
   # Run linting checks
   lint:
-    uses: patrikjakab/workflows/.github/workflows/lint.yml@main
+    uses: patrikjak/workflows/.github/workflows/lint.yml@main
     with:
       php-version: '8.4'
     secrets:
@@ -21,7 +21,7 @@ jobs:
 
   # Run tests
   test:
-    uses: patrikjakab/workflows/.github/workflows/test.yml@main
+    uses: patrikjak/workflows/.github/workflows/test.yml@main
     with:
       php-version: '8.4'
     secrets:
@@ -32,7 +32,7 @@ jobs:
   # Build and push Docker images (only on push to main)
   docker:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    uses: patrikjakab/workflows/.github/workflows/build-and-push.yml@main
+    uses: patrikjak/workflows/.github/workflows/build-and-push.yml@main
     with:
       images: |
         [

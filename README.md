@@ -260,12 +260,14 @@ jobs:
       stack_name: 'registry'
       pre_deployment_script: |
         mkdir -p /opt/infrastructure/registry/auth
-        echo '${{ secrets.REGISTRY_HTPASSWD }}' | base64 -d > /opt/infrastructure/registry/auth/htpasswd
+        docker network inspect web > /dev/null 2>&1 || docker network create --driver overlay web
     secrets:
       vps_ssh_key: ${{ secrets.VPS_SSH_KEY }}
       vps_host: ${{ secrets.VPS_HOST }}
       vps_user: ${{ secrets.VPS_USER }}
 ```
+
+`secrets` cannot be used in `pre_deployment_script`: GitHub does not allow the `secrets` context in `with`.
 
 ### Inputs
 
@@ -276,7 +278,11 @@ jobs:
 | `deployment_path` | No | `/opt/infrastructure` | Path on VPS where the project is located |
 | `docker_compose_file` | No | `docker-compose.yml` | Docker compose file name |
 | `pre_deployment_script` | No | - | Optional bash script to run before deployment |
-| `verify_service_filter` | No | `stack_name` value | Service filter for deployment verification |
+| `verify_service_filter` | No | All services in the stack | Service name filter for deployment verification |
+| `verify_timeout` | No | `300` | Seconds to wait for the verified services to be up to date and running |
+| `image_tag` | No | `IMAGE_TAG` from `.env`, then `latest` | Image tag to deploy, available as `${IMAGE_TAG}` in the compose file. Overrides `.env` |
+| `images_to_pull` | No | - | Comma-separated images to pull before deploying, `${IMAGE_TAG}` is replaced |
+| `pull_compose` | No | `false` | Run `git pull origin main` in `deployment_path` before deploying |
 
 ### Secrets
 
@@ -285,6 +291,9 @@ jobs:
 | `vps_ssh_key` | Yes | SSH private key for VPS authentication (ED25519 format recommended) |
 | `vps_host` | Yes | VPS hostname or IP address |
 | `vps_user` | Yes | SSH username for VPS connection |
+| `registry_url` | No | Registry to log in to on the VPS, needed when `images_to_pull` uses a private registry |
+| `registry_username` | No | Registry username |
+| `registry_password` | No | Registry password or token |
 
 ### Example
 
@@ -329,7 +338,11 @@ jobs:
 | `deployment_path` | No | `/opt/infrastructure` | Path on VPS where the project is located |
 | `docker_compose_file` | No | `docker-compose.yml` | Docker compose file name |
 | `pre_deployment_script` | No | - | Optional bash script to run before deployment |
-| `verify_service_filter` | No | `stack_name` value | Service filter for deployment verification |
+| `verify_service_filter` | No | All services in the stack | Service name filter for deployment verification |
+| `verify_timeout` | No | `300` | Seconds to wait for the verified services to be up to date and running |
+| `image_tag` | No | `IMAGE_TAG` from `.env`, then `latest` | Image tag to deploy, available as `${IMAGE_TAG}` in the compose file. Overrides `.env` |
+| `images_to_pull` | No | - | Comma-separated images to pull before deploying, `${IMAGE_TAG}` is replaced |
+| `pull_compose` | No | `false` | Run `git pull origin main` in `deployment_path` before deploying |
 
 ### Secrets
 
@@ -338,6 +351,9 @@ jobs:
 | `vps_ssh_key` | Yes | SSH private key for VPS authentication (ED25519 format recommended) |
 | `vps_host` | Yes | VPS hostname or IP address |
 | `vps_user` | Yes | SSH username for VPS connection |
+| `registry_url` | No | Registry to log in to on the VPS, needed when `images_to_pull` uses a private registry |
+| `registry_username` | No | Registry username |
+| `registry_password` | No | Registry password or token |
 
 ### Deployment Process
 
@@ -346,10 +362,13 @@ The workflow performs the following steps:
 1. **Checkout** - Checks out the repository
 2. **Setup SSH** - Configures SSH authentication with the VPS
 3. **Pre-deployment Script** (optional) - Runs custom bash commands before deployment
-4. **Deploy** - Connects to VPS, pulls latest code, and deploys to Docker Swarm
-5. **Wait for Database** - Waits for database service to be healthy
-6. **Run Laravel Migrations** - Executes migrations with `--force` flag
-7. **Verify** - Confirms deployment by checking service status
+4. **Pull Images** (optional) - Logs in to the registry and pulls `images_to_pull`
+5. **Deploy** - Deploys the stack to Docker Swarm, after a `git pull` when `pull_compose` is set
+6. **Wait for Database** - Waits for the database service to be running
+7. **Run Laravel Migrations** - Runs `migrate --force` in a container with the newly deployed image. A failed migration fails the job
+8. **Verify** - Waits until all services are updated and running. Fails when an update is paused, rolled back or does not finish within `verify_timeout`
+
+One-shot services that exit on purpose never count as running. Deploy them as Swarm jobs (`mode: replicated-job`), or leave them out with `verify_service_filter`.
 
 ### Prerequisites
 
@@ -380,25 +399,20 @@ Available release types:
 
 ### Usage
 
+GitHub does not allow expressions in `uses`, so create one workflow per release type. For example `.github/workflows/release-patch.yml`:
+
 ```yaml
-name: Release
+name: Release Patch
 on:
   workflow_dispatch:
-    inputs:
-      release_type:
-        description: 'Release type'
-        required: true
-        type: choice
-        options:
-          - major
-          - minor
-          - patch
 
 jobs:
   release:
-    uses: patrikjak/workflows/.github/workflows/release-${{ inputs.release_type }}.yml@main
+    uses: patrikjak/workflows/.github/workflows/release-patch.yml@main
     with:
       images: '[{"name":"myorg/myapp"},{"name":"myorg/myapp-worker"}]'
+    permissions:
+      contents: write
     secrets:
       registry_url: ${{ secrets.DOCKER_REGISTRY_URL }}
       registry_username: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
@@ -421,21 +435,17 @@ jobs:
 
 ### What It Does
 
-Each release workflow performs two jobs automatically:
+Each release workflow runs three jobs:
 
-1. **Create Tag** - Calculates the next version and creates a git tag
-   - Gets the latest tag (or starts at v0.0.0)
-   - Increments the appropriate version number
-   - Creates and pushes the new tag to the repository
+1. **Prepare** - Calculates the next version from the latest tag (or `v0.0.0`) and checks that every image exists with the tag of the released commit (`sha-<full-commit-sha>`)
+2. **Retag Images** - Adds the version tags to those images in the registry, for all architectures:
+   - Full version: `1.2.3`
+   - Major version: `1`
+   - Minor version: `1.2`
+   - Latest stable: `latest-stable`
+3. **Create Tag** - Creates and pushes the git tag
 
-2. **Retag Images** - Pulls existing Docker images by SHA and retags them with version numbers
-   - Pulls images tagged with the commit SHA (e.g., `sha-abc123...`)
-   - Retags with version numbers:
-     - Full version: `1.2.3`
-     - Major version: `1`
-     - Minor version: `1.2`
-     - Latest stable: `latest-stable`
-   - Pushes all version tags to the registry
+The git tag comes last, so a failed release can simply be run again and gets the same version.
 
 ### Prerequisites
 
@@ -535,6 +545,7 @@ jobs:
     uses: patrikjak/workflows/.github/workflows/retag-images.yml@main
     with:
       images: '[{"name":"myorg/myapp"}]'
+      version: '1.2.3'
     secrets:
       registry_url: ${{ secrets.DOCKER_REGISTRY_URL }}
       registry_username: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
@@ -546,6 +557,7 @@ jobs:
 | Input | Required | Description |
 |-------|----------|-------------|
 | `images` | Yes | JSON array of image configurations. Each object must have a `name` field |
+| `version` | Yes | Version without the `v` prefix (e.g., `1.2.3`) |
 
 ### Secrets
 
@@ -557,9 +569,8 @@ jobs:
 
 ### How It Works
 
-1. Pulls existing images by their SHA tag from the current commit
-2. Extracts version from the git tag (expects workflow to be triggered from a tag event)
-3. Creates multiple version tags and pushes them to the registry
+1. Finds each image by the SHA tag of the current commit
+2. Adds the full, major, minor and `latest-stable` tags to it directly in the registry, keeping all architectures
 
 ---
 
@@ -602,6 +613,14 @@ See [examples/complete-ci-pipeline-example.yml](./examples/complete-ci-pipeline-
 
 ## Version Pinning
 
+### Using a major version (recommended)
+
+`v1` always points to the latest `v1.x.x` release, so you get fixes but no breaking changes.
+
+```yaml
+uses: patrikjak/workflows/.github/workflows/lint.yml@v1
+```
+
 ### Using a specific version
 
 ```yaml
@@ -619,3 +638,7 @@ uses: patrikjak/workflows/.github/workflows/lint.yml@main
 ```yaml
 uses: patrikjak/workflows/.github/workflows/lint.yml@abc123...
 ```
+
+## Releasing This Repository
+
+Run the **Release** workflow from the Actions tab on `main` and choose `patch`, `minor` or `major`. It creates the version tag and the GitHub release, then moves the major tag (e.g., `v1`) to it. The first release should be `major`, which creates `v1.0.0`.

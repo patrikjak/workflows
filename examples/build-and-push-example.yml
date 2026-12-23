@@ -11,7 +11,7 @@ on:
 
 jobs:
   docker:
-    uses: patrikjakab/workflows/.github/workflows/build-and-push.yml@main
+    uses: patrikjak/workflows/.github/workflows/build-and-push.yml@main
     with:
       # Required: JSON array of image configurations
       # Each image must have:
